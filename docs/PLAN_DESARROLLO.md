@@ -90,7 +90,7 @@ Actualizar la fila pertinente en la rama de cada fase y mantener el PR enlazado 
 | Fase | Estado | Responsable | Fecha | Commit o PR | Pruebas, evidencia y bloqueos |
 | --- | --- | --- | --- | --- | --- |
 | Plan | Integrado | — | 2026-12-12 | [PR #1](https://github.com/JoseEspanaD/ComercIA/pull/1) | Plan aprobado y fusionado en `master`. |
-| 1. Contratos y regresión | En revisión | — | 2026-12-12 | `test/01-contratos-regresion` | 22 pruebas de referencia y 28 con los contratos nuevos, todas aprobadas localmente con conexiones externas bloqueadas. |
+| 1. Contratos y regresión | En revisión | — | 2026-12-12 | [PR #2](https://github.com/JoseEspanaD/ComercIA/pull/2) | 22 pruebas de referencia y 28 con los contratos nuevos, todas aprobadas localmente con conexiones externas bloqueadas. |
 | 2. Grafo, recepción y evidencia | Pendiente | Por asignar | — | — | Depende de la fase 1. |
 | 3. Respuesta fundamentada | Pendiente | Por asignar | — | — | Depende de la fase 2. |
 | 4. Bitácora | Pendiente | Por asignar | — | — | Depende de la fase 3. |
