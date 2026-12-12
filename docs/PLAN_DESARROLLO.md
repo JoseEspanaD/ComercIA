@@ -90,13 +90,13 @@ Actualizar la fila pertinente en la rama de cada fase y mantener el PR enlazado 
 | Fase | Estado | Responsable | Fecha | Commit o PR | Pruebas, evidencia y bloqueos |
 | --- | --- | --- | --- | --- | --- |
 | Plan | Integrado | — | 2026-12-12 | [PR #1](https://github.com/JoseEspanaD/ComercIA/pull/1) | Plan aprobado y fusionado en `master`. |
-| 1. Contratos y regresión | En revisión | — | 2026-12-12 | [PR #2](https://github.com/JoseEspanaD/ComercIA/pull/2) | 22 pruebas de referencia y 28 con los contratos nuevos, todas aprobadas localmente con conexiones externas bloqueadas. |
-| 2. Grafo, recepción y evidencia | Pendiente | Por asignar | — | — | Depende de la fase 1. |
+| 1. Contratos y regresión | Integrada | — | 2026-12-12 | [PR #2](https://github.com/JoseEspanaD/ComercIA/pull/2) | 28 pruebas locales aprobadas. Merge manual en `master` (`fc6479f`). |
+| 2. Grafo, recepción y evidencia | En revisión | — | 2026-12-12 | `feat/02-grafo-recepcion-evidencia` | 38 pruebas locales aprobadas. Las 10 del grafo pasaron también con deserialización estricta y sin credenciales del modelo. |
 | 3. Respuesta fundamentada | Pendiente | Por asignar | — | — | Depende de la fase 2. |
 | 4. Bitácora | Pendiente | Por asignar | — | — | Depende de la fase 3. |
 | 5. Integración y validación | Pendiente | Por asignar | — | — | Depende de la fase 4. |
 
-La prueba de seguimiento reproduce una advertencia del flujo actual de LangGraph al deserializar `RespuestaDocumentada` sin registro explícito. Las pruebas pasan con la versión instalada. En la fase 2 se debe comprobar que el estado nuevo solo guarde datos que el checkpointer pueda deserializar bajo su configuración prevista.
+La prueba de seguimiento del flujo actual reproduce una advertencia de LangGraph al deserializar `RespuestaDocumentada` sin registro explícito. El nuevo grafo guarda datos simples y se verificó con un checkpointer estricto. La advertencia del flujo conectado a la API sigue documentada hasta la integración de la fase 5.
 
 Checklist para el PR de cada fase:
 

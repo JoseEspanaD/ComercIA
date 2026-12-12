@@ -13,7 +13,7 @@ catalogo = json.loads(Path("catalogo.json").read_text(encoding="utf-8"))
 def normalizar(texto):
     """Minúsculas, sin tildes ni eñes, sin signos: '¿Entraña?' -> 'entrana'"""
     texto = unicodedata.normalize("NFKD", texto).encode("ascii", "ignore").decode().lower()
-    return re.sub(r"[^a-z0-9 ]+", " ", texto).strip()
+    return " ".join(re.sub(r"[^a-z0-9 ]+", " ", texto).split())
 
 
 def puntaje(frase, consulta):
@@ -27,11 +27,27 @@ def puntaje(frase, consulta):
     s = max(s, fuzz.token_sort_ratio(frase, consulta))  # mismas palabras en otro orden ("rib short")
     return s * peso / (peso + 3)
 
-def buscar_producto(consulta, top=3):
+def productos_de_categoria(categoria=""):
+    return [p for p in catalogo if not categoria or p["categoria"] == categoria]
+
+
+def candidatos_ambiguos(resultado):
+    if resultado["estado"] != "ambiguo":
+        return []
+    mejor = resultado["candidatos"][0]["puntaje"]
+    candidatos = [
+        candidato for candidato in resultado["candidatos"]
+        if candidato["puntaje"] >= UMBRAL_MINIMO and mejor - candidato["puntaje"] < MARGEN_DUDA
+    ]
+    return candidatos if len(candidatos) > 1 else []
+
+
+def buscar_producto(consulta, top=3, *, productos=None):
     q = normalizar(consulta)
     resultados = []
     exactos = 0
-    for p in catalogo:
+    candidatos_busqueda = catalogo if productos is None else productos
+    for p in candidatos_busqueda:
         frases = p["sinonimos"] + [p["producto"], p["proveedor"]]        
         exacto = q in (normalizar(p["producto"]), normalizar(p["id"]))
         if exacto:
