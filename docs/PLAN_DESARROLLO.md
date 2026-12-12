@@ -92,13 +92,15 @@ Actualizar la fila pertinente en la rama de cada fase y mantener el PR enlazado 
 | Plan | Integrado | — | 2026-12-12 | [PR #1](https://github.com/JoseEspanaD/ComercIA/pull/1) | Plan aprobado y fusionado en `master`. |
 | 1. Contratos y regresión | Integrada | — | 2026-12-12 | [PR #2](https://github.com/JoseEspanaD/ComercIA/pull/2) | 28 pruebas locales aprobadas. Merge manual en `master` (`fc6479f`). |
 | 2. Grafo, recepción y evidencia | Integrada | — | 2026-12-12 | [PR #3](https://github.com/JoseEspanaD/ComercIA/pull/3) | 38 pruebas locales aprobadas. Merge manual en `master` (`99634dd`). |
-| 3. Respuesta fundamentada | En revisión | — | 2026-12-12 | [PR #4](https://github.com/JoseEspanaD/ComercIA/pull/4) | 50 pruebas locales aprobadas. Las 12 nuevas pasaron con deserialización estricta y credenciales ausentes. Se comprobaron 0, 1 y 2 intentos con dobles y sin tráfico a OpenRouter. |
-| 4. Bitácora | Pendiente | Por asignar | — | — | Depende de la fase 3. |
+| 3. Respuesta fundamentada | Integrada | — | 2026-12-12 | [PR #4](https://github.com/JoseEspanaD/ComercIA/pull/4) | 50 pruebas locales aprobadas. Merge manual en `master` (`d0def47`). |
+| 4. Bitácora | En revisión | — | 2026-12-12 | [PR #5](https://github.com/JoseEspanaD/ComercIA/pull/5) | 59 pruebas locales aprobadas. Nueve verifican trazas en SQLite temporal, privacidad, correlación, audio y fallos de observabilidad. Cero llamadas a OpenRouter. |
 | 5. Integración y validación | Pendiente | Por asignar | — | — | Depende de la fase 4. |
 
 La prueba de seguimiento del flujo actual reproduce una advertencia de LangGraph al deserializar `RespuestaDocumentada` sin registro explícito. El nuevo grafo guarda datos simples y se verificó con un checkpointer estricto. La advertencia del flujo conectado a la API sigue documentada hasta la integración de la fase 5.
 
 En la fase 3, la síntesis es extractiva. El modelo selecciona pasajes de la ficha confirmada y el agente muestra su texto original con enlace a la página. Las rutas locales formatean datos y cálculos a partir de los valores documentados. Cuando faltan referencias verificables, el agente pide aclaración o informa que no pudo comprobar el dato. El grafo se verifica por separado hasta la fase 5.
+
+La bitácora de la fase 4 se activa con la configuración existente de MLflow. Las trazas están en **Traces** del experimento **agente-fichas**. La etiqueta de MLflow **comercia.solicitud** identifica cada ejecución y **mlflow.trace.session** permite agrupar los turnos de una sesión dentro del mismo proceso. El texto y los identificadores de producto se representan mediante huellas HMAC con una clave efímera. Se conserva la longitud de las entradas y respuestas, las decisiones y el número de evidencias. El audio, los extractos y el texto libre quedan fuera del almacenamiento. La instrumentación manual reemplaza el autolog de LangChain en la aplicación. La API registra el agente anterior hasta que la fase 5 conecte el nuevo grafo. [Instrumentación manual de MLflow](https://mlflow.org/docs/latest/tracing/api/manual-instrumentation)
 
 Checklist para el PR de cada fase:
 
