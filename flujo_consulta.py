@@ -6,8 +6,10 @@ from typing import Literal, NotRequired, TypedDict
 from langgraph.checkpoint.base import BaseCheckpointSaver
 from langgraph.checkpoint.memory import InMemorySaver
 from langgraph.graph import END, START, StateGraph
+from langgraph.runtime import Runtime
 from pydantic import BaseModel, ConfigDict, Field
 
+from bitacora import Registro, huella, registrar_consulta, registrar_paso, resumir_respuesta, resumir_texto
 from buscar import buscar_producto, candidatos_ambiguos, catalogo, normalizar, productos_de_categoria
 from evidencia import Evidencia, FichaLeida, leer_ficha, url_ficha
 from fichas_tecnicas import resumen_de_ficha
@@ -227,19 +229,21 @@ def interpretar_consulta(estado: EstadoConsulta, inferir: Inferir | None) -> Est
     return {"recepcion": decision, "intentos": intentos}
 
 
-def consultar_documentos(estado: EstadoConsulta, base_url: str) -> EstadoConsulta:
+def consultar_documentos(estado: EstadoConsulta, base_url: str, *, herramientas=None) -> EstadoConsulta:
     decision = estado["recepcion"]
     accion = decision["accion"]
+    if herramientas is None:
+        herramientas = []
     if accion == "catalogo":
+        herramientas.append("listar_productos")
         productos = productos_de_categoria(decision["categoria"])
         return {"documental": {
-            "estado": "catalogo", "herramientas": ["listar_productos"],
+            "estado": "catalogo", "herramientas": herramientas,
             "opciones": [{"id": p["id"], "producto": p["producto"]} for p in productos],
         }}
     if accion not in {"buscar", "leer"}:
         return {"documental": {"estado": "rechazada", "herramientas": []}}
 
-    herramientas = []
     if accion == "buscar":
         herramientas.append("buscar_producto")
         productos = catalogo
@@ -285,12 +289,6 @@ def ruta_documental(estado: EstadoConsulta) -> Literal["evidencia", "respuesta"]
     if estado["recepcion"]["accion"] in {"catalogo", "buscar", "leer"}:
         return "evidencia"
     return "respuesta"
-
-
-def ruta_recepcion(estado: EstadoConsulta) -> Literal["interpretacion", "evidencia", "respuesta"]:
-    if estado["recepcion"]["accion"] == "interpretar":
-        return "interpretacion"
-    return ruta_documental(estado)
 
 
 def responder_consulta(estado: EstadoConsulta, inferir: Inferir | None) -> EstadoConsulta:
@@ -364,23 +362,89 @@ def responder_consulta(estado: EstadoConsulta, inferir: Inferir | None) -> Estad
     }
 
 
+def ejecutar_flujo(flujo, consulta: Consulta, *, session_id: str) -> EstadoConsulta:
+    """Ejecuta un turno con la bitácora de la solicitud o con una propia en consola."""
+    with registrar_consulta(consulta["texto"], session_id, consulta.get("id_producto")) as registro:
+        estado = flujo.invoke(
+            {"consulta": consulta}, {"configurable": {"thread_id": session_id}}, context=registro,
+        )
+        if registro is not None:
+            registro.salidas.update(resumir_respuesta(estado["salida"]))
+            registro.salidas["decision"] = estado["decision_respuesta"]
+            registro.salidas["intentos"] = estado["intentos"]
+        return estado
+
+
 def crear_flujo(
     *, base_url: str = "http://localhost:8000", checkpointer: BaseCheckpointSaver | None = None,
     inferir: Inferir | None = None,
 ):
     """Compila los tres roles. La interpretación opcional pertenece a recepción."""
 
-    def evidencia_documental(estado: EstadoConsulta) -> EstadoConsulta:
-        return consultar_documentos(estado, base_url)
+    def recepcion(estado: EstadoConsulta, runtime: Runtime[Registro]) -> EstadoConsulta:
+        with registrar_paso(runtime.context, "recepcion") as paso:
+            if paso is not None:
+                paso.entradas["consulta"] = resumir_texto(estado["consulta"]["texto"])
+                paso.entradas["opciones_pendientes"] = len(estado.get("opciones_pendientes", []))
+            cambios = recibir_consulta(estado)
+            accion_local = cambios["recepcion"]["accion"]
+            if accion_local == "interpretar":
+                cambios.update(interpretar_consulta({**estado, **cambios}, inferir))
+            if paso is not None:
+                accion = cambios["recepcion"]["accion"]
+                paso.salidas.update(decision_inicial=accion_local, decision=accion, intentos=cambios["intentos"])
+                if accion == "rechazar":
+                    paso.estado = "rechazada"
+                anotar_inferencia(paso, cambios["intentos"])
+            return cambios
 
-    grafo = StateGraph(EstadoConsulta, input_schema=EntradaConsulta)
-    grafo.add_node("recepcion", recibir_consulta)
-    grafo.add_node("interpretacion", lambda estado: interpretar_consulta(estado, inferir))
+    def evidencia_documental(estado: EstadoConsulta, runtime: Runtime[Registro]) -> EstadoConsulta:
+        decision = estado["recepcion"]
+        with registrar_paso(runtime.context, "evidencia", entradas={"accion": decision["accion"]}) as paso:
+            if paso is not None:
+                if id_producto := decision.get("id_producto"):
+                    paso.entradas["producto"] = huella(id_producto)
+                if mencion := decision.get("mencion"):
+                    paso.entradas["mencion"] = resumir_texto(mencion)
+            cambios = consultar_documentos(estado, base_url, herramientas=paso.herramientas if paso else None)
+            if paso is not None:
+                documento = cambios["documental"]
+                paso.estado = documento["estado"]
+                paso.salidas.update(decision=paso.estado, opciones=len(documento.get("opciones", [])))
+                if ficha := documento.get("ficha"):
+                    paso.salidas.update(producto=huella(ficha["id_producto"]), paginas=len(ficha["paginas"]))
+            return cambios
+
+    def respuesta(estado: EstadoConsulta, runtime: Runtime[Registro]) -> EstadoConsulta:
+        with registrar_paso(runtime.context, "respuesta") as paso:
+            if paso is not None:
+                documento = estado["documental"]
+                paso.entradas.update(
+                    decision_recepcion=estado["recepcion"]["accion"],
+                    estado_documental=documento["estado"] if documento else None,
+                )
+            cambios = responder_consulta(estado, inferir)
+            if paso is not None:
+                intentos = cambios["intentos"][len(estado["intentos"]):]
+                paso.salidas.update(resumir_respuesta(cambios["salida"]))
+                paso.salidas.update(decision=cambios["decision_respuesta"], intentos=intentos)
+                paso.estado = cambios["decision_respuesta"]["accion"]
+                anotar_inferencia(paso, intentos)
+            return cambios
+
+    grafo = StateGraph(EstadoConsulta, input_schema=EntradaConsulta, context_schema=Registro)
+    grafo.add_node("recepcion", recepcion)
     grafo.add_node("evidencia", evidencia_documental)
-    grafo.add_node("respuesta", lambda estado: responder_consulta(estado, inferir))
+    grafo.add_node("respuesta", respuesta)
     grafo.add_edge(START, "recepcion")
-    grafo.add_conditional_edges("recepcion", ruta_recepcion)
-    grafo.add_conditional_edges("interpretacion", ruta_documental)
+    grafo.add_conditional_edges("recepcion", ruta_documental)
     grafo.add_edge("evidencia", "respuesta")
     grafo.add_edge("respuesta", END)
     return grafo.compile(checkpointer=checkpointer if checkpointer is not None else InMemorySaver())
+
+
+def anotar_inferencia(paso: Registro, intentos: list[IntentoInferencia]):
+    if intentos:
+        paso.herramientas.append("modelo_estructurado")
+        if any(intento["estado"] == "error_proveedor" for intento in intentos):
+            paso.estado = "error"

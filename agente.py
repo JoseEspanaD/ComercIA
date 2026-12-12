@@ -9,8 +9,7 @@ from langchain_core.messages import AIMessage
 from langgraph.checkpoint.memory import InMemorySaver
 from langgraph.runtime import Runtime
 import re
-import mlflow
-
+from bitacora import herramientas_de_consulta, registrar_consulta, registrar_paso, resumir_respuesta
 from buscar import buscar_producto as buscar_fuzzy, candidatos_ambiguos, catalogo, normalizar, productos_de_categoria
 from evidencia import RespuestaDocumentada, leer_ficha, resolver_evidencias, url_ficha
 from flujo_consulta import CORTESIAS
@@ -19,11 +18,6 @@ from fichas_tecnicas import ficha_comparable
 from modelo_consulta import MODELO, crear_cliente
 
 load_dotenv()
-
-# Si hay un servidor MLflow configurado, registra cada conversación del agente (trazas)
-if os.getenv("MLFLOW_TRACKING_URI"):
-    mlflow.set_experiment("agente-fichas")
-    mlflow.langchain.autolog()
 
 PRODUCTOS = {p["id"]: p for p in catalogo}
 
@@ -248,6 +242,17 @@ def peso_tarima_sin_datos(consulta, fichas, mensajes):
 
 def consultar(texto, session_id="consola", *, id_producto=None, agente_a_usar=None):
     """Manda una pregunta al agente. Cada session_id tiene su propia memoria."""
+    with registrar_consulta(texto, session_id, id_producto) as registro:
+        with registrar_paso(registro, "agente_anterior", entradas=dict(registro.entradas) if registro else None) as paso:
+            resultado = _consultar(texto, session_id, id_producto=id_producto, agente_a_usar=agente_a_usar)
+            if paso is not None:
+                paso.salidas.update(resumir_respuesta(resultado))
+                paso.herramientas.extend(herramientas_de_consulta(resultado["herramientas"]))
+                registro.salidas.update(paso.salidas)
+            return resultado
+
+
+def _consultar(texto, session_id, *, id_producto, agente_a_usar):
     config = {"configurable": {"thread_id": session_id}}
     consulta_normalizada = normalizar(texto)
     variantes = variantes_ambiguas(texto)

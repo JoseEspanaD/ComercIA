@@ -1,3 +1,4 @@
+from contextlib import ExitStack
 from pathlib import Path
 import tempfile
 from time import perf_counter
@@ -7,19 +8,67 @@ from fastapi import FastAPI, File, Form, HTTPException, Request, Response, Uploa
 from fastapi.responses import HTMLResponse, JSONResponse
 from langchain.agents.middleware.model_call_limit import ModelCallLimitExceededError
 from pydantic import BaseModel, Field, ValidationError
+from starlette.concurrency import run_in_threadpool
 
 from agente import PRODUCTOS, consultar, catalogo, link_pdf
+from bitacora import (
+    Registro, anotar_entrada, habilitada, publicar, registrar_paso, registro_actual, resumir_respuesta, resumir_texto,
+)
 from evidencia import Evidencia
 from fichas_tecnicas import FichaComparable, OpcionFicha, ficha_comparable
 from resumen_tecnico import SolicitudResumen, generar_pdf
 from transcribir import transcribir
 from fastapi.staticfiles import StaticFiles
 
+
+class BitacoraHTTP:
+    OPERACIONES = {
+        "/preguntar": "preguntar", "/audio": "audio", "/comparar": "comparar",
+        "/resumen-tecnico/pdf": "exportar_resumen", "/resumen-tecnico/documento": "exportar_resumen",
+    }
+
+    def __init__(self, app):
+        self.app = app
+
+    async def __call__(self, scope, receive, send):
+        operacion = self.OPERACIONES.get(scope.get("path"))
+        if scope["type"] != "http" or scope["method"] != "POST" or not operacion or not habilitada():
+            await self.app(scope, receive, send)
+            return
+
+        registro = Registro(operacion)
+        if operacion == "audio":
+            registro.entradas["archivo_recibido"] = False
+        token = registro_actual.set(registro)
+
+        async def enviar(mensaje):
+            if mensaje["type"] == "http.response.start":
+                codigo = mensaje["status"]
+                registro.salidas["codigo_http"] = codigo
+                if codigo >= 400:
+                    registro.estado = "error"
+                if operacion == "audio" and codigo in {400, 422} and not registro.pasos:
+                    registro.salidas["etapa"] = "carga_audio"
+            await send(mensaje)
+
+        try:
+            await self.app(scope, receive, enviar)
+        except Exception:
+            registro.estado = "error"
+            registro.salidas.setdefault("codigo_http", 500)
+            raise
+        finally:
+            registro_actual.reset(token)
+            registro.cerrar()
+            await run_in_threadpool(publicar, registro)
+
+
 app = FastAPI(
     title="Agente de Fichas Técnicas",
     description="Consulta fichas técnicas de productos cárnicos y del mar por texto o nota de voz.",
     version="1.0.0",
 )
+app.add_middleware(BitacoraHTTP)
 
 # Sirve los PDFs de las fichas: /fichas/nombre_del_archivo.pdf
 app.mount("/fichas", StaticFiles(directory="fichas"), name="fichas")
@@ -77,10 +126,14 @@ def productos(categoria: str | None = None):
 @app.post("/preguntar", response_model=Respuesta)
 def preguntar(pregunta: Pregunta, response: Response):
     """Pregunta por texto al agente."""
+    registro = registro_actual.get()
+    anotar_entrada(registro, pregunta.texto, pregunta.session_id, pregunta.id_producto)
     if pregunta.id_producto is not None:
         producto_del_catalogo(pregunta.id_producto)
     inicio = perf_counter()
     resultado = consultar(pregunta.texto, pregunta.session_id, id_producto=pregunta.id_producto)
+    if registro is not None:
+        registro.salidas.update(resumir_respuesta(resultado))
     response.headers["Server-Timing"] = f"agente;dur={(perf_counter() - inicio) * 1000:.1f}"
     return Respuesta(**resultado)
 
@@ -91,18 +144,33 @@ def audio(
     session_id: str = Form("demo"), id_producto: str | None = Form(None),
 ):
     """Pregunta por nota de voz (mp3, wav, m4a, ogg, webm...). Se transcribe y se pasa al agente."""
+    registro = registro_actual.get()
+    anotar_entrada(registro, None, session_id, id_producto)
+    if registro is not None:
+        registro.entradas["archivo_recibido"] = True
     if id_producto is not None:
         producto_del_catalogo(id_producto)
     sufijo = Path(archivo.filename or "audio.webm").suffix or ".webm"
-    with tempfile.TemporaryDirectory() as carpeta:          # carpeta temporal que se borra sola
-        ruta = Path(carpeta) / f"audio{sufijo}"
-        ruta.write_bytes(archivo.file.read())
+    with ExitStack() as recursos:
+        with registrar_paso(registro, "carga_audio", entradas={"archivo_recibido": True},
+                            herramientas=["leer_archivo_audio"]) as carga:
+            carpeta = recursos.enter_context(tempfile.TemporaryDirectory())
+            ruta = Path(carpeta) / f"audio{sufijo}"
+            ruta.write_bytes(archivo.file.read())
+            if carga is not None:
+                carga.salidas["archivo_temporal"] = True
         inicio_transcripcion = perf_counter()
-        texto = transcribir(ruta)
+        with registrar_paso(registro, "transcripcion", entradas={"archivo_temporal": True},
+                            herramientas=["transcribir"]) as transcripcion:
+            texto = transcribir(ruta)
+            if transcripcion is not None:
+                transcripcion.salidas["transcripcion"] = resumir_texto(texto)
         duracion_transcripcion = (perf_counter() - inicio_transcripcion) * 1000
     inicio_agente = perf_counter()
     resultado = consultar(texto, session_id, id_producto=id_producto)
     duracion_agente = (perf_counter() - inicio_agente) * 1000
+    if registro is not None:
+        registro.salidas.update(resumir_respuesta(resultado), transcripcion=resumir_texto(texto))
     response.headers["Server-Timing"] = (
         f"transcripcion;dur={duracion_transcripcion:.1f}, agente;dur={duracion_agente:.1f}"
     )
@@ -117,15 +185,30 @@ def resumen_ficha(id_producto: str):
 
 @app.post("/comparar", response_model=list[FichaComparable])
 def comparar_fichas(seleccion: SeleccionComparacion):
+    registro = registro_actual.get()
+    if registro is not None:
+        registro.entradas["productos"] = len(seleccion.ids)
     if len(set(seleccion.ids)) != 2:
         raise HTTPException(status_code=422, detail="Selecciona dos productos distintos")
     productos = [producto_del_catalogo(id_producto) for id_producto in seleccion.ids]
-    return [ficha_comparable(producto, link_pdf(producto)) for producto in productos]
+    if registro is not None:
+        registro.herramientas.append("ficha_comparable")
+    fichas = [ficha_comparable(producto, link_pdf(producto)) for producto in productos]
+    if registro is not None:
+        registro.salidas["fichas"] = len(fichas)
+    return fichas
 
 
 def respuesta_pdf(resumen: SolicitudResumen, modo: Literal["inline", "attachment"]):
+    registro = registro_actual.get()
+    if registro is not None:
+        registro.entradas.update(bloques=len(resumen.bloques), fuentes=len(resumen.fuentes), modo=modo)
+        registro.herramientas.append("generar_pdf")
+    contenido = generar_pdf(resumen)
+    if registro is not None:
+        registro.salidas["bytes_pdf"] = len(contenido)
     return Response(
-        generar_pdf(resumen),
+        contenido,
         media_type="application/pdf",
         headers={"Content-Disposition": f'{modo}; filename="resumen-tecnico.pdf"', "Cache-Control": "no-store"},
     )
