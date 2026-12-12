@@ -93,7 +93,7 @@ Actualizar la fila pertinente en la rama de cada fase y mantener el PR enlazado 
 | 1. Contratos y regresión | Integrada | — | 2026-12-12 | [PR #2](https://github.com/JoseEspanaD/ComercIA/pull/2) | 28 pruebas locales aprobadas. Merge manual en `master` (`fc6479f`). |
 | 2. Grafo, recepción y evidencia | Integrada | — | 2026-12-12 | [PR #3](https://github.com/JoseEspanaD/ComercIA/pull/3) | 38 pruebas locales aprobadas. Merge manual en `master` (`99634dd`). |
 | 3. Respuesta fundamentada | Integrada | — | 2026-12-12 | [PR #4](https://github.com/JoseEspanaD/ComercIA/pull/4) | 50 pruebas locales aprobadas. Merge manual en `master` (`d0def47`). |
-| 4. Bitácora | En revisión | — | 2026-12-12 | — | 59 pruebas locales aprobadas. Nueve verifican trazas en SQLite temporal, privacidad, correlación, audio y fallos de observabilidad. Cero llamadas a OpenRouter. |
+| 4. Bitácora | En revisión | — | 2026-12-12 | [PR #5](https://github.com/JoseEspanaD/ComercIA/pull/5) | 59 pruebas locales aprobadas. Nueve verifican trazas en SQLite temporal, privacidad, correlación, audio y fallos de observabilidad. Cero llamadas a OpenRouter. |
 | 5. Integración y validación | Pendiente | Por asignar | — | — | Depende de la fase 4. |
 
 La prueba de seguimiento del flujo actual reproduce una advertencia de LangGraph al deserializar `RespuestaDocumentada` sin registro explícito. El nuevo grafo guarda datos simples y se verificó con un checkpointer estricto. La advertencia del flujo conectado a la API sigue documentada hasta la integración de la fase 5.
