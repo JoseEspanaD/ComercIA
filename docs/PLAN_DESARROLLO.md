@@ -1,6 +1,6 @@
 # Plan de desarrollo de ComercIA
 
-**Estado:** aprobado el 12 de diciembre de 2026. **Base revisada:** `master` en `200ff2a`, con 22 pruebas locales aprobadas en la revisión previa. **Referencia:** `../Instrucciones_Propuesta.pdf`, p. 1, «Qué tienen que hacer», puntos 5 y 6. La p. 2 pide describir el plan para cada requisito y los riesgos de acceso, permisos y confidencialidad.
+**Estado.** Plan aprobado y cinco fases integradas en `master` el 12 de diciembre de 2026 (`8641549`). **Base inicial.** `master` en `200ff2a`, con 22 pruebas locales aprobadas en la revisión previa. **Referencia.** `../Instrucciones_Propuesta.pdf`, p. 1, «Qué tienen que hacer», puntos 5 y 6. La p. 2 pide describir el plan para cada requisito y los riesgos de acceso, permisos y confidencialidad.
 
 ## Objetivo y alcance
 
@@ -94,7 +94,7 @@ Actualizar la fila pertinente en la rama de cada fase y mantener el PR enlazado 
 | 2. Grafo, recepción y evidencia | Integrada | — | 2026-12-12 | [PR #3](https://github.com/JoseEspanaD/ComercIA/pull/3) | 38 pruebas locales aprobadas. Merge manual en `master` (`99634dd`). |
 | 3. Respuesta fundamentada | Integrada | — | 2026-12-12 | [PR #4](https://github.com/JoseEspanaD/ComercIA/pull/4) | 50 pruebas locales aprobadas. Merge manual en `master` (`d0def47`). |
 | 4. Bitácora | Integrada | — | 2026-12-12 | [PR #5](https://github.com/JoseEspanaD/ComercIA/pull/5) | 59 pruebas locales aprobadas. Merge manual en `master` (`8a60882`). |
-| 5. Integración y validación | En revisión | — | 2026-12-12 | [PR #6](https://github.com/JoseEspanaD/ComercIA/pull/6) | 61 pruebas locales con deserialización estricta, 15 casos de referencia sin inferencia y recorrido en Chromium con audio simulado. Cero llamadas a OpenRouter. |
+| 5. Integración y validación | Integrada | — | 2026-12-12 | [PR #6](https://github.com/JoseEspanaD/ComercIA/pull/6) | Merge manual en `master` (`8641549`). 61 pruebas locales con deserialización estricta, 15 casos de referencia sin inferencia y recorrido en Chromium con audio simulado. Cero llamadas a OpenRouter. |
 
 El agente anterior emitía una advertencia al deserializar `RespuestaDocumentada`. Desde la fase 5, la API y la consola usan el estado serializable del grafo. La suite se verifica con `LANGGRAPH_STRICT_MSGPACK=true`.
 
