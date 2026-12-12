@@ -67,7 +67,12 @@ ATRIBUTOS = (
 def ficha_comparable(producto, url_pdf):
     """Extrae atributos explícitos con la misma evidencia paginada que usa el chat."""
     _, ficha = leer_ficha(producto, url_pdf)
-    id_producto = producto["id"]
+    return resumen_de_ficha(ficha)
+
+
+def resumen_de_ficha(ficha, *, incluir_linea_anterior=True):
+    """Reutiliza los atributos del comparador cuando el grafo ya tiene la ficha."""
+    id_producto = ficha["id_producto"]
     fichas = {id_producto: ficha}
     campos = []
     for titulo, patrones in ATRIBUTOS:
@@ -84,8 +89,11 @@ def ficha_comparable(producto, url_pdf):
                         referencia = ReferenciaFicha(
                             id_producto=id_producto, pagina=pagina, linea_inicio=renglon, linea_fin=renglon,
                         )
-                        fuente, = resolver_evidencias([referencia], fichas, mostrar_ficha_completa=False)
+                        fuente, = resolver_evidencias(
+                            [referencia], fichas, mostrar_ficha_completa=False,
+                            incluir_linea_anterior=incluir_linea_anterior,
+                        )
                         datos[valor] = DatoFicha(valor=valor, fuente=fuente)
                     break
         campos.append(CampoFicha(titulo=titulo, datos=list(datos.values())))
-    return FichaComparable(id=id_producto, producto=producto["producto"], url_pdf=url_pdf, campos=campos)
+    return FichaComparable(id=id_producto, producto=ficha["producto"], url_pdf=ficha["url_pdf"], campos=campos)

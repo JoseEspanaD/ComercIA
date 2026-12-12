@@ -90,7 +90,9 @@ def leer_ficha(producto, url_pdf) -> tuple[str, FichaLeida]:
     return texto, ficha
 
 
-def resolver_evidencias(referencias, fichas, *, mostrar_ficha_completa=True, lineas_de_continuacion=0):
+def resolver_evidencias(
+    referencias, fichas, *, mostrar_ficha_completa=True, lineas_de_continuacion=0, incluir_linea_anterior=True,
+):
     """Resuelve referencias solo contra las líneas extraídas de las fichas consultadas."""
     evidencias = []
     usadas = set()
@@ -106,7 +108,7 @@ def resolver_evidencias(referencias, fichas, *, mostrar_ficha_completa=True, lin
         if not 1 <= inicio <= fin <= len(lineas) or fin - inicio >= 8:
             continue
         desde = inicio - 1
-        if inicio == fin and not lineas_de_continuacion:
+        if inicio == fin and incluir_linea_anterior and not lineas_de_continuacion:
             desde = max(0, desde - 1)
         extracto = "\n".join(lineas[desde:fin + lineas_de_continuacion]).strip()
         if extracto:
