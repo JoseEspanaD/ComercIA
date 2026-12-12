@@ -1,116 +1,73 @@
-# Agente de Fichas Técnicas para Vendedores 🥩🐟
+# ComercIA
 
-Hackathon · Product Development · Maestría en Ciencia de Datos · Universidad Galileo
+ComercIA es un asistente en español para vendedores de productos cárnicos y del mar. Permite consultar las 16 fichas del catálogo desde el navegador y encontrar datos de peso, empaque, conservación y vida útil sin buscar manualmente en los PDF.
 
-Cuando un vendedor necesita confirmar el peso, la vida útil o el empaque de un producto, suele tener que buscar el dato entre varios PDF. Este asistente permite consultar las **16 fichas del catálogo por texto o nota de voz**, desde el navegador y en español.
+## Funcionalidades
 
-## 🚀 Cómo levantarlo
+- Consultas por texto o nota de voz, con seguimiento del producto durante la sesión.
+- Búsqueda en el catálogo, selección de variantes y comparación de dos productos.
+- Citas con enlace a la página del PDF y cálculos de cantidades y pesos respaldados por las fichas.
+- Resumen técnico de la conversación, exportación a PDF y enlace para compartir por WhatsApp.
 
-Necesitas Docker con Compose v2. Las consultas locales usan los PDF incluidos. Para la inferencia y la transcripción necesitas una clave habilitada para GPT‑4.1 mini y Whisper. Si usas WSL2, activa la integración de Docker Desktop con tu distribución. [Claves de OpenRouter](https://openrouter.ai/keys)
+## Arquitectura
 
-1. Clona el repositorio y prepara el archivo de configuración.
+FastAPI sirve la interfaz web y los PDF. Las consultas por texto, voz transcrita y consola pasan por el mismo grafo de LangGraph, con memoria por sesión en el proceso.
 
-   ```bash
-   git clone https://github.com/JoseEspanaD/ComercIA.git
-   cd ComercIA
-   cp .env.example .env
-   ```
+| Agente | Responsabilidad |
+| --- | --- |
+| Recepción | Valida el alcance, identifica la intención y usa el contexto de la sesión. Pide aclaración cuando falta información. |
+| Evidencia documental | Busca productos con RapidFuzz, devuelve opciones si hay variantes y lee por página la ficha confirmada con pdfplumber. |
+| Respuesta | Valida citas y operandos antes de responder. Pide un dato o indica que no puede verificarlo cuando la evidencia es insuficiente. |
 
-2. Abre `.env`, configura `OPENROUTER_API_KEY` y levanta los servicios.
+Las rutas locales usan cero llamadas al modelo. El grafo usa GPT‑4.1 mini mediante LangChain y OpenRouter cuando necesita interpretar la consulta o seleccionar pasajes, con un máximo de dos intentos por turno. Para la voz, FFmpeg convierte los formatos que lo requieren y Whisper transcribe mediante OpenRouter. ReportLab genera los PDF de resumen. MLflow registra los tiempos, herramientas, decisiones, entradas y salidas depuradas de cada agente ejecutado.
 
-   ```bash
-   docker compose up -d --build
-   ```
+## Instalación y arranque
 
-3. Abre la aplicación. Concede permiso al micrófono cuando uses una nota de voz.
-
-   | Servicio | Dirección |
-   |---|---|
-   | 💬 Chat del vendedor | [localhost:8000](http://localhost:8000) |
-   | 📚 API interactiva | [localhost:8000/docs](http://localhost:8000/docs) |
-   | 📊 Trazas en MLflow | [localhost:5000](http://localhost:5000) |
-
-Usa `docker compose ps` para comprobar el estado y `docker compose down` para detener los servicios. Si sirves la API en otra dirección, puedes configurar `BASE_URL` en `.env` para los enlaces a fichas completas.
-
-### 📱 Probar la app desde el teléfono (opcional)
-
-1. Instala `cloudflared` una sola vez en la computadora donde corre la app. En Ubuntu/WSL2 para x86-64, descarga el `.deb` amd64 y ejecuta `sudo apt install ./cloudflared-linux-amd64.deb` desde la carpeta de descarga. [Descargas oficiales de Cloudflare](https://developers.cloudflare.com/tunnel/downloads/).
-2. Con la app levantada, ejecuta este comando en una terminal nueva de la computadora.
-
-   ```bash
-   cloudflared tunnel --url http://localhost:8000
-   ```
-
-3. Abre en el navegador del teléfono la URL `https://…trycloudflare.com` que imprime la terminal. Concede permiso al micrófono para enviar notas de voz.
-
-Si algún enlace a una ficha completa apunta a `localhost`, configura `BASE_URL` en `.env` con la URL HTTPS del túnel y ejecuta `docker compose up -d --force-recreate api` desde el repositorio.
-
-La URL cambia cada vez que abres el túnel. Compártela solo con quienes harán la prueba, porque cualquier persona con el enlace puede usar la app y consumir tus créditos de OpenRouter. Pulsa `Ctrl+C` en la terminal del túnel para cerrarlo al terminar.
-
-## ✨ Qué puedes hacer
-
-- **Consultar por texto o voz** datos como empaque, peso y conservación. El chat recuerda el producto para preguntas de seguimiento.
-- **Ver la evidencia** y abrir la página exacta del PDF cuando la cita se puede verificar.
-- **Elegir y comparar variantes** lado a lado. Escribe «Short Rib» para ver las opciones de ese corte.
-- **Calcular pesos y cantidades** con los datos de la ficha. Pregunta «¿Cuánto pesan dos cajas de Entraña Gold?» para ver cómo se presenta un rango estimado.
-- **Generar un resumen técnico de la conversación** y descargarlo en PDF.
-
-## 🏗️ Cómo funciona
-
-FastAPI sirve el chat y los PDF. Texto, voz transcrita y consola (`python agente.py`) usan el mismo grafo de LangGraph.
-
-```mermaid
-flowchart LR
-    Entrada["Texto, voz transcrita o consola"] --> Recepcion["Recepción y aclaración"]
-    Recepcion -->|"Buscar, listar o leer"| Evidencia["Evidencia documental"]
-    Recepcion -->|"Saludo, aclaración o rechazo"| Respuesta["Respuesta con evidencia"]
-    Evidencia -->|"Ficha confirmada, opciones o ausencia"| Respuesta
-    Respuesta --> Vendedor["Vendedor"]
-    Vendedor -. confirma variante o aporta un dato .-> Entrada
-```
-
-- **Recepción** valida el alcance, clasifica y pide aclaraciones. Rechaza solicitudes ajenas a las fichas.
-- **Evidencia documental** busca con RapidFuzz y recupera páginas con pdfplumber. Pide confirmar la variante antes de abrir su ficha e informa si faltan páginas.
-- **Respuesta** verifica las citas y los operandos de los cálculos. Si la información es insuficiente, pide un dato o se abstiene.
-
-Para agregar una ficha, guarda el PDF en `fichas/`, crea su entrada en `catalogo.json` y reconstruye la API con `docker compose up -d --build`. El comparador muestra los atributos que puede verificar.
-
-Las rutas locales usan cero llamadas al modelo. La síntesis usa una y el máximo por turno es dos cuando hace falta interpretar la consulta. La transcripción de una nota es una operación aparte. La memoria por sesión dura mientras el proceso siga activo.
-
-Con MLflow activo, abre **Traces** en **agente-fichas**. Cada solicitud registra tiempos, decisiones, herramientas, entradas y salidas depuradas por agente ejecutado. Usa `comercia.solicitud` para localizar una traza y `mlflow.trace.session` para agrupar turnos del mismo proceso. Las entradas y respuestas de texto se representan con huellas y su longitud.
-
-## 🧪 Verificación local
-
-Con las dependencias de `requirements.txt` instaladas en Python 3.14, ejecuta desde la raíz.
+Necesitas Git, Docker con Compose v2 o posterior y los puertos `8000` y `5000` libres. Los ejemplos usan Bash y `curl`. Docker instala Python 3.14, FFmpeg y las dependencias.
 
 ```bash
-LANGGRAPH_STRICT_MSGPACK=true python -m unittest discover -s tests -v
-python evaluacion.py --local
+git clone https://github.com/JoseEspanaD/ComercIA.git
+cd ComercIA
+cp .env.example .env
 ```
 
-La suite usa dobles para inferencia y audio y SQLite temporal para revisar las trazas. La evaluación local reporta los aciertos, decisiones, llamadas y tiempos de los 15 casos de referencia.
+| Variable | Configuración |
+| --- | --- |
+| `OPENROUTER_API_KEY` | Déjala vacía para las consultas locales. Añade una clave en `.env` para la inferencia y la transcripción. [Claves de OpenRouter](https://openrouter.ai/keys) |
+| `BASE_URL` | Dirección para los enlaces a fichas completas servidas por la aplicación. Por defecto, `http://localhost:8000`. |
+| `MLFLOW_TRACKING_URI` | Compose configura `http://mlflow:5000`. En ejecución directa, déjala sin definir para desactivar las trazas o indica la URI de tu servidor MLflow. |
 
-Para recorrer la interfaz, escribe «Short Rib», selecciona la variante congelada, pregunta por el peso de la caja y luego por la vida útil. Abre una cita paginada, elige dos variantes para comparar y agrega la tabla al resumen para descargarlo.
+```bash
+docker compose up -d --build --wait
+curl -fsS --retry 10 --retry-connrefused http://localhost:8000/health
+```
 
-### Evaluación histórica de modelos
+Abre el [chat](http://localhost:8000), la [API interactiva](http://localhost:8000/docs) o el [panel de MLflow](http://localhost:5000) en **agente-fichas → Traces**. En WSL2, habilita la integración de Docker Desktop con tu distribución. Para detener los servicios, ejecuta `docker compose down`.
 
-Esta corrida histórica corresponde al flujo anterior y cubre los mismos 15 casos de referencia.
+### Ejecución directa con Python
 
-| Modelo | Aciertos | Latencia promedio | Costo por consulta |
-|---|---|---|---|
-| GPT‑4o mini | 13/15 | 4.7 s | $0.0020 |
-| **GPT‑4.1 mini** ✅ | **15/15** | 5.1 s | **$0.0031** |
-| GPT‑4.1 | 15/15 | 2.5 s | $0.0113 |
-| Llama 3.3 70B | 11/15 | 1.9 s | $0.0042 |
+Desde la raíz clonada, con `.env` preparado, usa Python 3.14 con `venv` y `pip`. Para convertir notas de voz en formatos como WebM, instala FFmpeg y asegúrate de que esté en el `PATH`.
 
-- **Calidad:** GPT‑4.1 mini empata con GPT‑4.1 en aciertos. En una ficha técnica, un dato equivocado puede costar una venta, así que la calidad es el criterio principal.
-- **Costo:** cuesta 3.6 veces menos que GPT‑4.1 con la misma precisión, unos $3 frente a $11 por cada 1,000 consultas.
-- **Latencia:** unos 5 segundos por respuesta. Si se necesita más velocidad, GPT‑4.1 responde en la mitad del tiempo con un costo mayor.
-- **Privacidad:** un modelo abierto permitiría procesar las fichas localmente, pero Llama 3.3 70B eligió variantes sin preguntar al vendedor y no sostuvo el dato de la ficha cuando el vendedor insistió con uno falso.
-- **GPT‑4o mini** falló dos casos al entrar en ciclos de llamadas a herramientas, que el límite del agente (`ModelCallLimitMiddleware`) detuvo.
+```bash
+python3.14 -m venv .venv
+source .venv/bin/activate
+python -m pip install -r requirements.txt
+python -m uvicorn api:app --host 127.0.0.1 --port 8000
+```
 
-El modo remoto requiere `python evaluacion.py --openrouter`. Registra en `evaluacion-modelos` los aciertos, tiempos, llamadas y el uso informado por el proveedor. Puede consumir créditos. Las mediciones remotas del nuevo grafo quedan pendientes de una corrida autorizada.
+Para consultar desde la terminal, usa `python agente.py` con el entorno activado.
 
-## 📄 Licencia
+## Pruebas locales
 
-Código bajo licencia [MIT](LICENSE).
+Con Compose en ejecución, verifica la aplicación sin consumir créditos.
+
+```bash
+docker compose exec -T -e LANGGRAPH_STRICT_MSGPACK=true api python -m unittest discover -s tests -v
+docker compose exec -T api python evaluacion.py --local
+```
+
+En el entorno virtual puedes ejecutar `LANGGRAPH_STRICT_MSGPACK=true python -m unittest discover -s tests -v` y `python evaluacion.py --local` directamente. La suite simula el modelo y la transcripción. La evaluación verifica 15 casos de referencia sin inferencia.
+
+En el chat, escribe «Short Rib», pulsa **Consultar ficha** en **Short Rib Swift Prime (congelado)**, pregunta «¿Cuánto dura?» y abre la cita. Para una nota de voz, concede permiso al micrófono y configura la clave de OpenRouter.
+
+[Plan y evidencias del proyecto](docs/PLAN_DESARROLLO.md) · [Licencia MIT](LICENSE)

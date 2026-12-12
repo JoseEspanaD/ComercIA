@@ -68,8 +68,8 @@ Cada fase se desarrolla en su propia rama. Los archivos indicados señalan el al
 
 ## Dependencias y controles de integración
 
-- Usar Python 3.14 y las versiones fijadas en [`requirements.txt`](../requirements.txt), incluidos LangGraph, LangChain y MLflow. Reutilizar FastAPI, Pydantic, RapidFuzz, pdfplumber y ReportLab. FFmpeg sigue a cargo de la conversión de audio. Los cambios de dependencias requieren una necesidad demostrada por la fase.
-- Ejecutar `python -m unittest discover -s tests -v` y revisar tanto los cambios pendientes con `git diff --check` como los del PR con `git diff --check master...HEAD`. En las pruebas del modelo y del audio, usar dobles. `python evaluacion.py --local` ejecuta los casos de referencia. `evaluacion.py --openrouter` y `probar_llm.py` usan servicios externos.
+- Usar Python 3.14 y las versiones fijadas en [`requirements.txt`](../requirements.txt), incluidos LangGraph, LangChain Core, LangChain OpenAI y MLflow. Reutilizar FastAPI, Pydantic, RapidFuzz, pdfplumber y ReportLab. FFmpeg sigue a cargo de la conversión de audio. Los cambios de dependencias requieren una necesidad demostrada por la fase.
+- Ejecutar `python -m unittest discover -s tests -v` y revisar tanto los cambios pendientes con `git diff --check` como los del PR con `git diff --check master...HEAD`. En las pruebas del modelo y del audio, usar dobles. `python evaluacion.py --local` ejecuta los casos de referencia. El modo explícito `python evaluacion.py --openrouter` consulta al proveedor, puede consumir créditos y registra los resultados en el experimento `evaluacion-modelos` de MLflow.
 - Conservar la ruta web mediante pruebas de contrato y utilizar el mismo conjunto de consultas antes y después. El costo del cambio se verifica primero por el número de intentos y el contexto enviado en pruebas. Las mediciones del servicio remoto se solicitan únicamente si hacen falta para una decisión posterior.
 
 ## Flujo con Git y GitHub
@@ -121,3 +121,28 @@ Se ejecutaron los 15 casos de referencia de `evaluacion.py` en la base `8a60882`
 | Grafo integrado | 15/15 | 0 | 0,209 s |
 
 Chromium verificó la selección de una variante, el seguimiento por sesión, el acceso a la cita paginada, el enlace de WhatsApp, la comparación y la descarga del resumen. Se probó el envío multipart con micrófono y transcripción simulados. La suite inspeccionó las trazas reales de MLflow en SQLite temporal, incluida una solicitud con los tres agentes. La calidad, los tokens y la latencia del proveedor para el nuevo flujo quedan pendientes de una evaluación remota autorizada.
+
+### Flujo integrado
+
+```mermaid
+flowchart LR
+    Entrada["Texto, voz transcrita o consola"] --> Recepcion["Recepción y aclaración"]
+    Recepcion -->|"Buscar, listar o leer"| Evidencia["Evidencia documental"]
+    Recepcion -->|"Saludo, aclaración o rechazo"| Respuesta["Respuesta con evidencia"]
+    Evidencia -->|"Ficha confirmada, opciones o ausencia"| Respuesta
+    Respuesta --> Vendedor["Vendedor"]
+    Vendedor -. confirma variante o aporta un dato .-> Entrada
+```
+
+### Evaluación histórica de modelos
+
+Estas mediciones corresponden a una ejecución con OpenRouter en la arquitectura anterior, sobre los mismos 15 casos de referencia. La tabla se publicó originalmente en el README. [Registro original](https://github.com/JoseEspanaD/ComercIA/blob/309b76f/README.md#evaluación-histórica-de-modelos)
+
+| Modelo | Casos aprobados | Latencia media | Costo por consulta |
+| --- | --- | --- | --- |
+| GPT‑4o mini | 13/15 | 4,7 s | 0,0020 USD |
+| GPT‑4.1 mini | 15/15 | 5,1 s | 0,0031 USD |
+| GPT‑4.1 | 15/15 | 2,5 s | 0,0113 USD |
+| Llama 3.3 70B | 11/15 | 1,9 s | 0,0042 USD |
+
+Se eligió GPT‑4.1 mini porque igualó los aciertos de GPT‑4.1 a menor costo. GPT‑4o mini agotó el límite de llamadas en dos casos. Llama 3.3 70B seleccionó variantes sin confirmación y cedió ante un dato del vendedor que contradecía la ficha.
