@@ -23,15 +23,18 @@ class IntentoInferencia(TypedDict):
 
 
 def crear_cliente(modelo=MODELO, **opciones):
+    clave = os.getenv("OPENROUTER_API_KEY")
+    if not clave:
+        raise OpenAIError("Falta configurar OPENROUTER_API_KEY")
     return ChatOpenAI(
         model=modelo, base_url="https://openrouter.ai/api/v1",
-        api_key=os.getenv("OPENROUTER_API_KEY"), temperature=0, **opciones,
+        api_key=clave, temperature=0, **opciones,
     )
 
 
-def inferir_openrouter(esquema, instrucciones, entrada):
+def inferir_openrouter(esquema, instrucciones, entrada, *, modelo=MODELO):
     load_dotenv()
-    cliente = crear_cliente(max_retries=0, timeout=15, max_tokens=400)
+    cliente = crear_cliente(modelo=modelo, max_retries=0, timeout=15, max_tokens=400)
     return cliente.with_structured_output(esquema, method="function_calling", include_raw=True).invoke([
         ("system", instrucciones), ("human", entrada),
     ])

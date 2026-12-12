@@ -33,7 +33,14 @@ CITA_LITERAL = re.compile(r"\b(?:que dice exactamente|cita (?:literal|textual)(?
 PEDIDO_DEFINICION = re.compile(r"\bque significa (.{2,50}?)(?: (?:en|de|del)\b|$)")
 TARIMA = re.compile(r"\b(?:tarimas?|palets?|pallets?)\b")
 PESO = re.compile(r"\b(?:peso|pesan?|en libras|en kilos|cuantos (?:kilos|kilogramos|kg|lb|libras))\b")
-CANTIDAD_CAJAS = re.compile(r"(?<![\d.,+\-])([+-]?\d+(?:[.,]\d+)?)\s+cajas?\b", re.I)
+CANTIDAD_CAJAS = re.compile(r"(?<![\d.,+\-−])([+\-−]?\d+(?:[.,]\d+)?)\s+cajas?\b", re.I)
+CANTIDADES_EN_LETRAS = {
+    "un": 1, "una": 1, "dos": 2, "tres": 3, "cuatro": 4, "cinco": 5,
+    "seis": 6, "siete": 7, "ocho": 8, "nueve": 9, "diez": 10,
+}
+NUMERO_EN_LETRAS = "|".join(CANTIDADES_EN_LETRAS)
+CUENTA_EN_LETRAS = re.compile(rf"\b({NUMERO_EN_LETRAS}) cajas?\b")
+ACLARACION_CAJAS = re.compile(rf"(?:son |usa |con )?([1-9][0-9]{{0,5}}|{NUMERO_EN_LETRAS}) cajas?", re.I)
 PESO_CAJA = re.compile(r"(\d+(?:[.,]\d+)?)(?: a (\d+(?:[.,]\d+)?))? (lb|kg) (promedio|netas?) por caja")
 PATRONES_TARIMA = (
     r"^(?:Cajas por (?:palet|pallet|tarima)|Boxes per pallet):\s*([1-9]\d*)\b",
@@ -77,17 +84,32 @@ def medida(valor):
     return format(valor.quantize(Decimal("0.01")).normalize(), "f")
 
 
+def aclaracion_cajas(consulta: str) -> int | None:
+    # Conserva el signo al validar el número aportado por el vendedor.
+    coincidencia = ACLARACION_CAJAS.fullmatch(consulta.strip().lstrip("¿¡").rstrip("?!."))
+    if coincidencia:
+        numero = coincidencia[1].lower()
+        return int(numero) if numero.isdigit() else CANTIDADES_EN_LETRAS[numero]
+    return None
+
+
 def calcular_peso(consulta, texto, pesos, cajas_tarima, *, cantidad_aclarada=None):
     """Calcula solo pesos por caja con unidad y alcance explícitos."""
     if re.search(r"\b(?:peso (?:total )?neto|netas?|netos?)\b", texto):
         pesos = [dato for dato in pesos if "netas por caja" in dato.valor]
     cajas_usuario = CANTIDAD_CAJAS.findall(consulta)
+    if not cajas_usuario:
+        cajas_usuario = [str(CANTIDADES_EN_LETRAS[n]) for n in CUENTA_EN_LETRAS.findall(texto)]
+        if re.search(rf"\b(?:y|menos) (?:{NUMERO_EN_LETRAS}) cajas?\b", texto):
+            cajas_usuario = [""]  # Cantidad compuesta o negativa que requiere aclaración.
     if cantidad_aclarada is None and cajas_usuario and (
         len(cajas_usuario) != 1 or not re.fullmatch(r"[1-9]\d{0,5}", cajas_usuario[0])
     ):
         return "aclarar", "¿Con cuántas cajas enteras quieres calcular el peso?", []
     por_tarima = bool(TARIMA.search(texto))
     cantidad = cantidad_aclarada or (int(cajas_usuario[0]) if cajas_usuario else None)
+    if cantidad is None and not por_tarima and re.search(r"\b(?:varias|algunas|muchas|unas) cajas\b", texto):
+        return "aclarar", "¿Con cuántas cajas enteras quieres calcular el peso?", []
     fuentes_cajas = []
     if por_tarima and cantidad is None:
         if cajas_tarima is None:

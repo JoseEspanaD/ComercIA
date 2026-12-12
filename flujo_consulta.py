@@ -15,7 +15,7 @@ from evidencia import Evidencia, FichaLeida, leer_ficha, url_ficha
 from fichas_tecnicas import resumen_de_ficha
 from modelo_consulta import Inferir, IntentoInferencia, ejecutar_inferencia
 from respuesta_consulta import (
-    TARIMA, DecisionRespuesta, RespuestaConsulta, resolver_consulta_local, salida, sintetizar,
+    TARIMA, DecisionRespuesta, RespuestaConsulta, aclaracion_cajas, resolver_consulta_local, salida, sintetizar,
 )
 
 
@@ -48,6 +48,7 @@ ATRIBUTO = re.compile(
     r"calibre|tamano|ingredientes?|alergenos?|cosecha|crianza|especie)\b"
 )
 SOLICITUD_FICHA = re.compile(r"^(?:(?:dame|muestrame|quiero) )?(?:la )?ficha (?:de|del) (.+)$")
+CONSULTA_CATALOGO = re.compile(r"^(?:tienes|tienen|hay) (.+)$")
 SEPARADOR_REFERENCIA = re.compile(r"\b(?:de|del) ")
 REFERENCIA_IMPLICITA = re.compile(r"\b(?:tiene|trae|pesa[n]?|dura|es) (?:el|la|los|las) (.+)$")
 REFERENCIA_GENERICA = re.compile(
@@ -65,7 +66,6 @@ NOMBRES_POR_PRODUCTO = {
 }
 NOMBRES = sorted(set().union(*NOMBRES_POR_PRODUCTO.values()), key=lambda nombre: (-len(nombre), nombre))
 PROVEEDORES = {normalizar(p["proveedor"]) for p in catalogo}
-RESPUESTA_CAJAS = re.compile(r"(?:son |usa |con )?([1-9]\d{0,5}) cajas?")
 CORRECCION_VIDA_UTIL = re.compile(r"^(?:y )?(?:no eran|eran) \d+ (?:anos|meses|dias)$")
 
 
@@ -160,7 +160,7 @@ def clasificar_consulta(estado: EstadoConsulta) -> DecisionRecepcion:
         return {"accion": "catalogo", "categoria": CATEGORIAS.get(solicitud[1], "")}
 
     seleccion = consulta.get("id_producto")
-    if estado.get("aclaracion_tarima") and RESPUESTA_CAJAS.fullmatch(texto):
+    if estado.get("aclaracion_tarima") and aclaracion_cajas(consulta["texto"]) is not None:
         if estado.get("id_confirmado") and seleccion in {None, estado["id_confirmado"]}:
             return {"accion": "leer", "id_producto": estado["id_confirmado"]}
 
@@ -174,6 +174,8 @@ def clasificar_consulta(estado: EstadoConsulta) -> DecisionRecepcion:
     if menciones:
         return {"accion": "buscar", "mencion": menciones[0]}
     if solicitud := SOLICITUD_FICHA.fullmatch(texto):
+        return {"accion": "buscar", "mencion": quitar_articulo(solicitud[1])}
+    if solicitud := CONSULTA_CATALOGO.fullmatch(texto):
         return {"accion": "buscar", "mencion": quitar_articulo(solicitud[1])}
     if texto in PROVEEDORES:
         return {"accion": "buscar", "mencion": texto}
@@ -326,17 +328,20 @@ def responder_consulta(estado: EstadoConsulta, inferir: Inferir | None) -> Estad
         normalizada = normalizar(texto)
         primera_consulta = ficha["id_producto"] != estado["producto_anterior"]
         pendiente = estado.get("aclaracion_tarima")
-        cantidad = RESPUESTA_CAJAS.fullmatch(normalizada)
+        cantidad = aclaracion_cajas(texto)
         cantidad_aclarada = None
-        if pendiente and cantidad and not primera_consulta:
-            texto, cantidad_aclarada = pendiente, int(cantidad[1])
+        if pendiente and cantidad is not None and not primera_consulta:
+            texto, cantidad_aclarada = pendiente, cantidad
         local = resolver_consulta_local(ficha, texto, cantidad_aclarada=cantidad_aclarada)
         if local is not None:
             accion, respuesta, evidencia = local
             motivo = "dato_de_ficha"
             if accion == "aclarar" and TARIMA.search(normalizar(texto)):
                 aclaracion, motivo = texto, "cantidad_de_cajas"
-        elif SOLICITUD_FICHA.fullmatch(normalizada) or normalizada == decision.get("mencion"):
+        elif (
+            SOLICITUD_FICHA.fullmatch(normalizada) or CONSULTA_CATALOGO.fullmatch(normalizada)
+            or normalizada == decision.get("mencion")
+        ):
             datos = [dato for campo in resumen_de_ficha(ficha, incluir_linea_anterior=False).campos
                      for dato in campo.datos[:2]][:6]
             respuesta, motivo = ficha["producto"], "presentacion"

@@ -3,7 +3,7 @@ from typing import Literal, TypedDict
 from urllib.parse import quote
 
 from pdfminer.pdfexceptions import PDFException
-from pydantic import BaseModel, Field
+from pydantic import BaseModel
 
 from extraer import extraer_paginas
 
@@ -39,18 +39,6 @@ class ReferenciaFicha(BaseModel):
     linea_inicio: int
     linea_fin: int
 
-
-class RespuestaDocumentada(BaseModel):
-    """Respuesta final para el vendedor.
-    Si el mensaje es un saludo, conversación, algo fuera de tema, o pides aclarar qué producto
-    necesita, responde directo SIN consultar fichas y deja referencias vacías.
-    Si la respuesta incluye datos técnicos de un producto, incluye las referencias de la ficha consultada."""
-
-    respuesta: str
-    referencias: list[ReferenciaFicha] = Field(
-        default_factory=list,
-        description="Citas de la ficha consultada. Lista vacía si la respuesta no tiene datos técnicos.",
-    )
 
 def leer_ficha(producto, url_pdf) -> tuple[str, FichaLeida]:
     """Prepara el texto numerado y guarda las mismas líneas para validar las citas."""

@@ -1,11 +1,12 @@
 import os
+import re
 import unittest
 from unittest.mock import patch
 from urllib.parse import urlsplit
 from uuid import uuid4
 
 from fastapi.testclient import TestClient
-from langchain_core.messages import AIMessage, HumanMessage, SystemMessage
+from langchain_core.messages import AIMessage
 from langchain_core.outputs import ChatGeneration, ChatResult
 from langchain_openai import ChatOpenAI
 
@@ -57,61 +58,47 @@ class ContratoApiTest(unittest.TestCase):
         self.modelo.assert_not_called()
 
     def test_seleccion_explicita_y_evidencia_de_seguimiento_por_sesion(self):
-        from agente import PRODUCTOS, link_pdf
-        from evidencia import leer_ficha
-
-        producto = PRODUCTOS["swift_brisket"]
-        _, ficha = leer_ficha(producto, link_pdf(producto))
-
-        def respuesta_documentada(texto, etiqueta):
-            pagina, renglon = next(
-                (pagina, renglon)
-                for pagina, lineas in enumerate(ficha["paginas"], 1)
-                for renglon, linea in enumerate(lineas, 1)
-                if linea.startswith(etiqueta)
-            )
-            return llamada_del_modelo("RespuestaDocumentada", {
-                "respuesta": texto,
-                "referencias": [{
-                    "id_producto": producto["id"],
-                    "pagina": pagina,
-                    "linea_inicio": renglon,
-                    "linea_fin": renglon,
-                }],
-            })
-
-        self.modelo.side_effect = [
-            llamada_del_modelo("obtener_ficha", {"id_producto": producto["id"]}),
-            respuesta_documentada("Contiene cuatro piezas por caja.", "Whole Pieces/Box:"),
-            respuesta_documentada("El peso promedio por caja es 60 lb.", "Avg Wgt/Box"),
-            llamada_del_modelo("RespuestaDocumentada", {"respuesta": "¿De qué producto necesitas esa información?"}),
-        ]
         sesion = uuid4().hex
         pregunta = "¿Cuántas piezas trae cada caja?"
         inicial = self.cliente.post("/preguntar", json={
-            "texto": pregunta, "session_id": sesion, "id_producto": producto["id"],
+            "texto": pregunta, "session_id": sesion, "id_producto": "swift_brisket",
         })
         self.assertEqual(inicial.status_code, 200)
         self.assertIn("Whole Pieces/Box: 4", inicial.json()["evidencias"][0]["extracto"])
-        entrada = self.modelo.call_args_list[0].args[0]
-        self.assertTrue(any(
-            isinstance(m, SystemMessage) and "id=swift_brisket" in m.content for m in entrada
-        ))
+        self.assertEqual(inicial.json()["herramientas"], ["obtener_ficha"])
 
         seguimiento = {"texto": "¿Y cuánto pesa cada caja?", "session_id": sesion}
         continuacion = self.cliente.post("/preguntar", json=seguimiento)
         self.assertEqual(continuacion.status_code, 200)
         resultado = continuacion.json()
-        self.assertEqual(resultado["herramientas"], [])
+        self.assertEqual(resultado["herramientas"], ["obtener_ficha"])
         fuente, = resultado["evidencias"]
         self.assertIn("Avg Wgt/Box (lbs): 60", fuente["extracto"])
-        self.assertEqual(fuente["url_pdf"], f"/fichas/{producto['archivo']}#page={fuente['pagina']}")
+        self.assertEqual(fuente["url_pdf"], "/fichas/swift_brisket_choice.pdf#page=1")
 
         nueva_sesion = self.cliente.post("/preguntar", json={**seguimiento, "session_id": uuid4().hex})
         self.assertEqual(nueva_sesion.status_code, 200)
         self.assertEqual(nueva_sesion.json()["evidencias"], [])
-        entrada = self.modelo.call_args.args[0]
-        self.assertEqual([m.content for m in entrada if isinstance(m, HumanMessage)], [seguimiento["texto"]])
+        self.assertIn("¿De qué producto", nueva_sesion.json()["respuesta"])
+        self.modelo.assert_not_called()
+
+    def test_texto_pasa_por_el_cliente_estructurado_solo_cuando_requiere_inferencia(self):
+        def respuesta_modelo(mensajes, *args, **kwargs):
+            contexto = mensajes[-1].content
+            pagina, linea = map(int, re.search(r"página (\d+), líneas (\d+)-\d+ \| Size:", contexto).groups())
+            return llamada_del_modelo("SeleccionPasajes", {"referencias": [{
+                "id_producto": "panamei_tilapia", "pagina": pagina, "linea_inicio": linea, "linea_fin": linea,
+            }]})
+
+        self.modelo.side_effect = respuesta_modelo
+        with patch.dict(os.environ, {"OPENROUTER_API_KEY": "prueba"}):
+            respuesta = self.cliente.post("/preguntar", json={
+                "texto": "¿Cuál es el calibre de la tilapia?", "session_id": uuid4().hex,
+            })
+        self.assertEqual(respuesta.status_code, 200)
+        self.assertIn("Size: 5 - 7 oz", respuesta.json()["respuesta"])
+        self.assertEqual(respuesta.json()["evidencias"][0]["extracto"], "Size: 5 - 7 oz")
+        self.modelo.assert_called_once()
 
     def test_audio_transcrito_consulta_el_producto_seleccionado(self):
         from api import consultar

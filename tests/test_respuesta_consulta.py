@@ -7,7 +7,7 @@ from langgraph.checkpoint.memory import InMemorySaver
 from langgraph.checkpoint.serde.jsonplus import JsonPlusSerializer
 
 from flujo_consulta import InterpretacionConsulta, crear_flujo
-from modelo_consulta import inferir_openrouter
+from modelo_consulta import MODELO, inferir_openrouter
 from respuesta_consulta import SeleccionPasajes
 
 
@@ -190,7 +190,7 @@ class RespuestaConsultaTest(unittest.TestCase):
     def test_cliente_estructurado_sin_reintentos_y_con_limites(self):
         with patch("modelo_consulta.load_dotenv"), patch("modelo_consulta.crear_cliente") as cliente:
             inferir_openrouter(SeleccionPasajes, "instrucciones", "entrada")
-        cliente.assert_called_once_with(max_retries=0, timeout=15, max_tokens=400)
+        cliente.assert_called_once_with(modelo=MODELO, max_retries=0, timeout=15, max_tokens=400)
         cliente.return_value.with_structured_output.assert_called_once_with(
             SeleccionPasajes, method="function_calling", include_raw=True,
         )

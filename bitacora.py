@@ -21,7 +21,6 @@ from mlflow.tracking import MlflowClient
 EXPERIMENTO = "agente-fichas"
 LOGGER = logging.getLogger(__name__)
 _CLAVE_HUELLAS = token_bytes(32)
-HERRAMIENTAS_CONSULTA = {"buscar_producto", "listar_productos", "obtener_ficha"}
 
 
 @dataclass
@@ -57,11 +56,6 @@ def huella(texto: str):
 
 def resumir_texto(texto: str):
     return {"caracteres": len(texto), "huella": huella(texto)}
-
-
-def herramientas_de_consulta(herramientas):
-    nombres = (herramienta.partition("(")[0] for herramienta in herramientas)
-    return [nombre for nombre in nombres if nombre in HERRAMIENTAS_CONSULTA]
 
 
 def resumir_respuesta(respuesta):

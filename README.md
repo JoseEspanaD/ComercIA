@@ -6,13 +6,13 @@ Cuando un vendedor necesita confirmar el peso, la vida útil o el empaque de un 
 
 ## 🚀 Cómo levantarlo
 
-Necesitas Docker con Compose v2 y una [clave de OpenRouter](https://openrouter.ai/keys) habilitada para GPT‑4.1 mini y Whisper. Si usas WSL2, activa la integración de Docker Desktop con tu distribución.
+Necesitas Docker con Compose v2. Las consultas locales usan los PDF incluidos. Para la inferencia y la transcripción necesitas una clave habilitada para GPT‑4.1 mini y Whisper. Si usas WSL2, activa la integración de Docker Desktop con tu distribución. [Claves de OpenRouter](https://openrouter.ai/keys)
 
 1. Clona el repositorio y prepara el archivo de configuración.
 
    ```bash
-   git clone https://github.com/edvinvargas-dev/hackaton-FT.git
-   cd hackaton-FT
+   git clone https://github.com/JoseEspanaD/ComercIA.git
+   cd ComercIA
    cp .env.example .env
    ```
 
@@ -57,13 +57,44 @@ La URL cambia cada vez que abres el túnel. Compártela solo con quienes harán 
 
 ## 🏗️ Cómo funciona
 
-FastAPI sirve el chat y los PDF. El agente de LangChain busca en el catálogo con RapidFuzz y consulta el texto extraído con pdfplumber. OpenRouter conecta GPT‑4.1 mini para las respuestas y Whisper para transcribir las notas de voz. La comparación se ejecuta localmente y MLflow registra las trazas del agente.
+FastAPI sirve el chat y los PDF. Texto, voz transcrita y consola (`python agente.py`) usan el mismo grafo de LangGraph.
+
+```mermaid
+flowchart LR
+    Entrada["Texto, voz transcrita o consola"] --> Recepcion["Recepción y aclaración"]
+    Recepcion -->|"Buscar, listar o leer"| Evidencia["Evidencia documental"]
+    Recepcion -->|"Saludo, aclaración o rechazo"| Respuesta["Respuesta con evidencia"]
+    Evidencia -->|"Ficha confirmada, opciones o ausencia"| Respuesta
+    Respuesta --> Vendedor["Vendedor"]
+    Vendedor -. confirma variante o aporta un dato .-> Entrada
+```
+
+- **Recepción** valida el alcance, clasifica y pide aclaraciones. Rechaza solicitudes ajenas a las fichas.
+- **Evidencia documental** busca con RapidFuzz y recupera páginas con pdfplumber. Pide confirmar la variante antes de abrir su ficha e informa si faltan páginas.
+- **Respuesta** verifica las citas y los operandos de los cálculos. Si la información es insuficiente, pide un dato o se abstiene.
 
 Para agregar una ficha, guarda el PDF en `fichas/`, crea su entrada en `catalogo.json` y reconstruye la API con `docker compose up -d --build`. El comparador muestra los atributos que puede verificar.
 
-## 🧪 Por qué GPT‑4.1 mini
+Las rutas locales usan cero llamadas al modelo. La síntesis usa una y el máximo por turno es dos cuando hace falta interpretar la consulta. La transcripción de una nota es una operación aparte. La memoria por sesión dura mientras el proceso siga activo.
 
-Comparamos cuatro modelos con 15 casos de prueba del problema real: datos de las fichas, variantes ambiguas, preguntas de seguimiento, temas fuera del catálogo y un vendedor que insiste con un dato falso. El script `evaluacion.py` corre los casos y registra en MLflow los aciertos, la latencia y el costo de cada modelo (experimento `evaluacion-modelos`).
+Con MLflow activo, abre **Traces** en **agente-fichas**. Cada solicitud registra tiempos, decisiones, herramientas, entradas y salidas depuradas por agente ejecutado. Usa `comercia.solicitud` para localizar una traza y `mlflow.trace.session` para agrupar turnos del mismo proceso. Las entradas y respuestas de texto se representan con huellas y su longitud.
+
+## 🧪 Verificación local
+
+Con las dependencias de `requirements.txt` instaladas en Python 3.14, ejecuta desde la raíz.
+
+```bash
+LANGGRAPH_STRICT_MSGPACK=true python -m unittest discover -s tests -v
+python evaluacion.py --local
+```
+
+La suite usa dobles para inferencia y audio y SQLite temporal para revisar las trazas. La evaluación local reporta los aciertos, decisiones, llamadas y tiempos de los 15 casos de referencia.
+
+Para recorrer la interfaz, escribe «Short Rib», selecciona la variante congelada, pregunta por el peso de la caja y luego por la vida útil. Abre una cita paginada, elige dos variantes para comparar y agrega la tabla al resumen para descargarlo.
+
+### Evaluación histórica de modelos
+
+Esta corrida histórica corresponde al flujo anterior y cubre los mismos 15 casos de referencia.
 
 | Modelo | Aciertos | Latencia promedio | Costo por consulta |
 |---|---|---|---|
@@ -78,7 +109,7 @@ Comparamos cuatro modelos con 15 casos de prueba del problema real: datos de las
 - **Privacidad:** un modelo abierto permitiría procesar las fichas localmente, pero Llama 3.3 70B eligió variantes sin preguntar al vendedor y no sostuvo el dato de la ficha cuando el vendedor insistió con uno falso.
 - **GPT‑4o mini** falló dos casos al entrar en ciclos de llamadas a herramientas, que el límite del agente (`ModelCallLimitMiddleware`) detuvo.
 
-Para repetir la evaluación con los servicios levantados, ejecuta `python evaluacion.py`. Es una evaluación inicial de una sola corrida; el script permite agregar casos y repetirla.
+El modo remoto requiere `python evaluacion.py --openrouter`. Registra en `evaluacion-modelos` los aciertos, tiempos, llamadas y el uso informado por el proveedor. Puede consumir créditos. Las mediciones remotas del nuevo grafo quedan pendientes de una corrida autorizada.
 
 ## 📄 Licencia
 

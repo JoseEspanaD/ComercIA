@@ -4,18 +4,19 @@ import tempfile
 from time import perf_counter
 from typing import Literal
 
-from fastapi import FastAPI, File, Form, HTTPException, Request, Response, UploadFile
-from fastapi.responses import HTMLResponse, JSONResponse
-from langchain.agents.middleware.model_call_limit import ModelCallLimitExceededError
+from fastapi import FastAPI, File, Form, HTTPException, Response, UploadFile
+from fastapi.responses import HTMLResponse
 from pydantic import BaseModel, Field, ValidationError
 from starlette.concurrency import run_in_threadpool
 
-from agente import PRODUCTOS, consultar, catalogo, link_pdf
+from agente import consultar, link_pdf
 from bitacora import (
     Registro, anotar_entrada, habilitada, publicar, registrar_paso, registro_actual, resumir_respuesta, resumir_texto,
 )
+from buscar import catalogo
 from evidencia import Evidencia
 from fichas_tecnicas import FichaComparable, OpcionFicha, ficha_comparable
+from flujo_consulta import PRODUCTOS
 from resumen_tecnico import SolicitudResumen, generar_pdf
 from transcribir import transcribir
 from fastapi.staticfiles import StaticFiles
@@ -98,11 +99,6 @@ def producto_del_catalogo(id_producto: str):
     if producto is None:
         raise HTTPException(status_code=404, detail="Producto no encontrado")
     return producto
-
-
-@app.exception_handler(ModelCallLimitExceededError)
-def limite_del_agente(_request: Request, _error: ModelCallLimitExceededError):
-    return JSONResponse(status_code=503, content={"detail": "El asistente agotó los pasos de la consulta."})
 
 
 # ---------- ENDPOINTS ----------
