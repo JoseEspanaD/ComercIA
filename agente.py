@@ -12,8 +12,9 @@ from langgraph.runtime import Runtime
 import re
 import mlflow
 
-from buscar import MARGEN_DUDA, UMBRAL_MINIMO, buscar_producto as buscar_fuzzy, catalogo, normalizar
-from evidencia import RespuestaDocumentada, leer_ficha, resolver_evidencias
+from buscar import buscar_producto as buscar_fuzzy, candidatos_ambiguos, catalogo, normalizar, productos_de_categoria
+from evidencia import RespuestaDocumentada, leer_ficha, resolver_evidencias, url_ficha
+from flujo_consulta import CORTESIAS
 from fichas_tecnicas import ficha_comparable
 
 #MODELO = "openai/gpt-4o-mini"
@@ -37,9 +38,7 @@ BASE_URL = os.getenv("BASE_URL", "http://localhost:8000")
 
 def link_pdf(p):
     """Link al PDF de la ficha: usa url_pdf si es un link real; si no, el que sirve nuestra API."""
-    if p["url_pdf"].startswith("http"):
-        return p["url_pdf"]
-    return f"{BASE_URL}/fichas/{p['archivo']}"
+    return url_ficha(p, BASE_URL)
 
 
 def variantes_ambiguas(texto):
@@ -52,17 +51,6 @@ def variantes_ambiguas(texto):
         if any(normalizar(nombre) == consulta for nombre in producto["sinonimos"] + [producto["producto"]]):
             return candidatos
     return []
-
-
-def candidatos_ambiguos(resultado):
-    if resultado["estado"] != "ambiguo":
-        return []
-    mejor = resultado["candidatos"][0]["puntaje"]
-    candidatos = [
-        candidato for candidato in resultado["candidatos"]
-        if candidato["puntaje"] >= UMBRAL_MINIMO and mejor - candidato["puntaje"] < MARGEN_DUDA
-    ]
-    return candidatos if len(candidatos) > 1 else []
 
 
 @tool(response_format="content_and_artifact")
@@ -101,7 +89,7 @@ def listar_productos(categoria: str = "") -> str:
     (ej. 'qué tienes', 'qué pescados hay', 'carne', 'mariscos').
     categoria puede ser 'res', 'pescado', o vacío para listar todo."""
     cat = categoria.lower().strip()
-    productos = [p for p in catalogo if not cat or p["categoria"] == cat]
+    productos = productos_de_categoria(cat)
     if not productos:
         return f"No hay productos en la categoría '{categoria}'. Categorías disponibles: res, pescado."
     return "\n".join(f"- {p['producto']} ({p['categoria']})" for p in productos)
@@ -238,20 +226,6 @@ PREGUNTA_PESO_TARIMA = re.compile(
     r"(?: en (?:libras|lb|kilos|kilogramos|kg))? (?:una tarima|un palet|un pallet)"
     r"\b(?: complet[ao])?(?: de (?:este|ese) producto)?"
 )
-
-# Mensajes de cortesía: se responden sin llamar al modelo (rápido, gratis y sin riesgo de que busque fichas)
-CORTESIAS = {
-    "hola": "¡Hola! ¿Qué producto necesitas consultar?",
-    "buenas": "¡Hola! ¿Qué producto necesitas consultar?",
-    "buenos dias": "¡Buenos días! ¿Qué producto necesitas consultar?",
-    "buenas tardes": "¡Buenas tardes! ¿Qué producto necesitas consultar?",
-    "buenas noches": "¡Buenas noches! ¿Qué producto necesitas consultar?",
-    "hey": "¡Hola! ¿Qué producto necesitas consultar?",
-    "que tal": "¡Hola! ¿Qué producto necesitas consultar?",
-    "gracias": "¡Con gusto! ¿Necesitas consultar otro producto?",
-    "muchas gracias": "¡Con gusto! ¿Necesitas consultar otro producto?",
-    "ok": "Perfecto. ¿Necesitas consultar otro producto?",
-}
 
 def peso_tarima_sin_datos(consulta, fichas, mensajes):
     """Resuelve la falta de datos en una consulta directa por el peso de una tarima."""

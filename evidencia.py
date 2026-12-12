@@ -1,10 +1,26 @@
 from pathlib import Path
+from typing import Literal, TypedDict
 from urllib.parse import quote
 
 from pdfminer.pdfexceptions import PDFException
 from pydantic import BaseModel, Field
 
 from extraer import extraer_paginas
+
+
+class FichaLeida(TypedDict):
+    id_producto: str
+    producto: str
+    url_pdf: str
+    url_local: str
+    paginas: list[list[str]]
+    origen_texto: Literal["pdf", "respaldo", "sin_texto"]
+
+
+def url_ficha(producto, base_url):
+    if producto["url_pdf"].startswith("http"):
+        return producto["url_pdf"]
+    return f"{base_url}/fichas/{producto['archivo']}"
 
 
 class Evidencia(BaseModel):
@@ -36,7 +52,7 @@ class RespuestaDocumentada(BaseModel):
         description="Citas de la ficha consultada. Lista vacía si la respuesta no tiene datos técnicos.",
     )
 
-def leer_ficha(producto, url_pdf):
+def leer_ficha(producto, url_pdf) -> tuple[str, FichaLeida]:
     """Prepara el texto numerado y guarda las mismas líneas para validar las citas."""
     ruta = Path("fichas") / producto["archivo"]
     try:
@@ -44,7 +60,9 @@ def leer_ficha(producto, url_pdf):
     except (OSError, PDFException):
         paginas = []
 
+    origen: Literal["pdf", "respaldo", "sin_texto"] = "sin_texto"
     if any(paginas):
+        origen = "pdf"
         secciones = []
         for numero, lineas in enumerate(paginas, 1):
             if lineas:
@@ -54,16 +72,20 @@ def leer_ficha(producto, url_pdf):
     else:
         respaldo = Path("textos") / ruta.with_suffix(".txt").name
         try:
-            texto = "Texto sin referencias de página:\n" + respaldo.read_text(encoding="utf-8")
+            texto_respaldo = respaldo.read_text(encoding="utf-8")
+            texto = "Texto sin referencias de página:\n" + texto_respaldo
+            if texto_respaldo.strip():
+                origen = "respaldo"
         except FileNotFoundError:
             texto = "La ficha no tiene texto disponible para consultar."
 
-    ficha = {
+    ficha: FichaLeida = {
         "id_producto": producto["id"],
         "producto": producto["producto"],
         "url_pdf": url_pdf,
         "url_local": f"/fichas/{quote(producto['archivo'], safe='')}",
         "paginas": paginas,
+        "origen_texto": origen,
     }
     return texto, ficha
 
