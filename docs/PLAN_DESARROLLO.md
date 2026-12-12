@@ -81,7 +81,7 @@ Cada fase se desarrolla en su propia rama. Los archivos indicados señalan el al
 1. Actualizar `master` con `git pull --ff-only` cuando se autorice el inicio de la fase y crear la rama correspondiente desde ese punto.
 2. Hacer commits descriptivos que separen cambios funcionales y evidencia de pruebas cuando facilite la revisión. Ejecutar la suite completa y las verificaciones de aceptación de la fase.
 3. Abrir un PR de la rama hacia **`master`**. Incluir alcance, requisitos cubiertos, archivos principales, resultados reproducibles, llamadas realizadas, limitaciones y evidencia de aceptación. Solicitar revisión antes de fusionar.
-4. Integrar después de la revisión y de cumplir los criterios. La rama siguiente parte del nuevo `master`. Si una fase deja un criterio pendiente, registrar el bloqueo y resolverlo en su PR antes de avanzar con el trabajo dependiente.
+4. El responsable del proyecto realiza el merge manual después de la revisión y de cumplir los criterios. La rama siguiente parte del nuevo `master`. Si una fase deja un criterio pendiente, registrar el bloqueo y resolverlo en su PR antes de avanzar con el trabajo dependiente.
 
 ## Registro de avance
 
@@ -89,12 +89,14 @@ Actualizar la fila pertinente en la rama de cada fase y mantener el PR enlazado 
 
 | Fase | Estado | Responsable | Fecha | Commit o PR | Pruebas, evidencia y bloqueos |
 | --- | --- | --- | --- | --- | --- |
-| Plan | Aprobado | Por asignar | 2026-12-12 | — | Documento en `docs/plan-desarrollo`. |
-| 1. Contratos y regresión | Pendiente | Por asignar | — | — | Plan aprobado. |
+| Plan | Integrado | — | 2026-12-12 | [PR #1](https://github.com/JoseEspanaD/ComercIA/pull/1) | Plan aprobado y fusionado en `master`. |
+| 1. Contratos y regresión | En revisión | — | 2026-12-12 | `test/01-contratos-regresion` | 22 pruebas de referencia y 28 con los contratos nuevos, todas aprobadas localmente con conexiones externas bloqueadas. |
 | 2. Grafo, recepción y evidencia | Pendiente | Por asignar | — | — | Depende de la fase 1. |
 | 3. Respuesta fundamentada | Pendiente | Por asignar | — | — | Depende de la fase 2. |
 | 4. Bitácora | Pendiente | Por asignar | — | — | Depende de la fase 3. |
 | 5. Integración y validación | Pendiente | Por asignar | — | — | Depende de la fase 4. |
+
+La prueba de seguimiento reproduce una advertencia del flujo actual de LangGraph al deserializar `RespuestaDocumentada` sin registro explícito. Las pruebas pasan con la versión instalada. En la fase 2 se debe comprobar que el estado nuevo solo guarde datos que el checkpointer pueda deserializar bajo su configuración prevista.
 
 Checklist para el PR de cada fase:
 
