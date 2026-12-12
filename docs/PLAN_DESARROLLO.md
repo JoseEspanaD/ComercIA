@@ -69,7 +69,7 @@ Cada fase se desarrolla en su propia rama. Los archivos indicados señalan el al
 ## Dependencias y controles de integración
 
 - Usar Python 3.14 y las versiones fijadas en [`requirements.txt`](../requirements.txt), incluidos LangGraph, LangChain y MLflow. Reutilizar FastAPI, Pydantic, RapidFuzz, pdfplumber y ReportLab. FFmpeg sigue a cargo de la conversión de audio. Los cambios de dependencias requieren una necesidad demostrada por la fase.
-- Ejecutar `python -m unittest discover -s tests -v` y revisar tanto los cambios pendientes con `git diff --check` como los del PR con `git diff --check master...HEAD`. En las pruebas del modelo y del audio, usar dobles y una credencial ficticia. Los scripts `evaluacion.py` y `probar_llm.py` se conectan a servicios externos en sus modos actuales, por lo que quedan fuera de la verificación local.
+- Ejecutar `python -m unittest discover -s tests -v` y revisar tanto los cambios pendientes con `git diff --check` como los del PR con `git diff --check master...HEAD`. En las pruebas del modelo y del audio, usar dobles. `python evaluacion.py --local` ejecuta los casos de referencia. `evaluacion.py --openrouter` y `probar_llm.py` usan servicios externos.
 - Conservar la ruta web mediante pruebas de contrato y utilizar el mismo conjunto de consultas antes y después. El costo del cambio se verifica primero por el número de intentos y el contexto enviado en pruebas. Las mediciones del servicio remoto se solicitan únicamente si hacen falta para una decisión posterior.
 
 ## Flujo con Git y GitHub
@@ -93,14 +93,14 @@ Actualizar la fila pertinente en la rama de cada fase y mantener el PR enlazado 
 | 1. Contratos y regresión | Integrada | — | 2026-12-12 | [PR #2](https://github.com/JoseEspanaD/ComercIA/pull/2) | 28 pruebas locales aprobadas. Merge manual en `master` (`fc6479f`). |
 | 2. Grafo, recepción y evidencia | Integrada | — | 2026-12-12 | [PR #3](https://github.com/JoseEspanaD/ComercIA/pull/3) | 38 pruebas locales aprobadas. Merge manual en `master` (`99634dd`). |
 | 3. Respuesta fundamentada | Integrada | — | 2026-12-12 | [PR #4](https://github.com/JoseEspanaD/ComercIA/pull/4) | 50 pruebas locales aprobadas. Merge manual en `master` (`d0def47`). |
-| 4. Bitácora | En revisión | — | 2026-12-12 | [PR #5](https://github.com/JoseEspanaD/ComercIA/pull/5) | 59 pruebas locales aprobadas. Nueve verifican trazas en SQLite temporal, privacidad, correlación, audio y fallos de observabilidad. Cero llamadas a OpenRouter. |
-| 5. Integración y validación | Pendiente | Por asignar | — | — | Depende de la fase 4. |
+| 4. Bitácora | Integrada | — | 2026-12-12 | [PR #5](https://github.com/JoseEspanaD/ComercIA/pull/5) | 59 pruebas locales aprobadas. Merge manual en `master` (`8a60882`). |
+| 5. Integración y validación | En revisión | — | 2026-12-12 | [PR #6](https://github.com/JoseEspanaD/ComercIA/pull/6) | 61 pruebas locales con deserialización estricta, 15 casos de referencia sin inferencia y recorrido en Chromium con audio simulado. Cero llamadas a OpenRouter. |
 
-La prueba de seguimiento del flujo actual reproduce una advertencia de LangGraph al deserializar `RespuestaDocumentada` sin registro explícito. El nuevo grafo guarda datos simples y se verificó con un checkpointer estricto. La advertencia del flujo conectado a la API sigue documentada hasta la integración de la fase 5.
+El agente anterior emitía una advertencia al deserializar `RespuestaDocumentada`. Desde la fase 5, la API y la consola usan el estado serializable del grafo. La suite se verifica con `LANGGRAPH_STRICT_MSGPACK=true`.
 
-En la fase 3, la síntesis es extractiva. El modelo selecciona pasajes de la ficha confirmada y el agente muestra su texto original con enlace a la página. Las rutas locales formatean datos y cálculos a partir de los valores documentados. Cuando faltan referencias verificables, el agente pide aclaración o informa que no pudo comprobar el dato. El grafo se verifica por separado hasta la fase 5.
+La síntesis implementada en la fase 3 es extractiva. El modelo selecciona pasajes de la ficha confirmada y el agente muestra su texto original con enlace a la página. Las rutas locales formatean datos y cálculos a partir de los valores documentados. Cuando faltan referencias verificables, el agente pide aclaración o informa que no pudo comprobar el dato.
 
-La bitácora de la fase 4 se activa con la configuración existente de MLflow. Las trazas están en **Traces** del experimento **agente-fichas**. La etiqueta de MLflow **comercia.solicitud** identifica cada ejecución y **mlflow.trace.session** permite agrupar los turnos de una sesión dentro del mismo proceso. El texto y los identificadores de producto se representan mediante huellas HMAC con una clave efímera. Se conserva la longitud de las entradas y respuestas, las decisiones y el número de evidencias. El audio, los extractos y el texto libre quedan fuera del almacenamiento. La instrumentación manual reemplaza el autolog de LangChain en la aplicación. La API registra el agente anterior hasta que la fase 5 conecte el nuevo grafo. [Instrumentación manual de MLflow](https://mlflow.org/docs/latest/tracing/api/manual-instrumentation)
+La bitácora de la fase 4 se activa con la configuración existente de MLflow. Las trazas están en **Traces** del experimento **agente-fichas**. La etiqueta de MLflow **comercia.solicitud** identifica cada ejecución y **mlflow.trace.session** permite agrupar los turnos de una sesión dentro del mismo proceso. El texto y los identificadores de producto se representan mediante huellas HMAC con una clave efímera. Se conserva la longitud de las entradas y respuestas, las decisiones y el número de evidencias. El audio, los extractos y el texto libre quedan fuera del almacenamiento. La instrumentación manual reemplaza el autolog de LangChain en la aplicación. Desde la fase 5, las trazas de la API incluyen los agentes ejecutados por el grafo. [Instrumentación manual de MLflow](https://mlflow.org/docs/latest/tracing/api/manual-instrumentation)
 
 Checklist para el PR de cada fase:
 
@@ -110,3 +110,14 @@ Checklist para el PR de cada fase:
 - [ ] Presupuesto comprobado con dobles y cualquier verificación externa consignada según su autorización.
 - [ ] Cambios, riesgos y regresiones revisados.
 - [ ] Enlace al PR y estado de la fase incorporados al registro.
+
+### Verificación comparativa de la fase 5
+
+Se ejecutaron los 15 casos de referencia de `evaluacion.py` en la base `8a60882` con respuestas estructuradas simuladas y en el grafo integrado con la inferencia bloqueada. En ambos recorridos, tres casos terminaron en aclaración y dos en abstención. Los aciertos son verificaciones de los criterios del script. Los tiempos son observaciones de ejecución local en una corrida de cada versión.
+
+| Flujo | Casos aprobados | Intentos de inferencia observados | Tiempo local medio por caso |
+| --- | --- | --- | --- |
+| Agente anterior con doble | 15/15 | 27 simulados | 1,463 s |
+| Grafo integrado | 15/15 | 0 | 0,209 s |
+
+Chromium verificó la selección de una variante, el seguimiento por sesión, el acceso a la cita paginada, el enlace de WhatsApp, la comparación y la descarga del resumen. Se probó el envío multipart con micrófono y transcripción simulados. La suite inspeccionó las trazas reales de MLflow en SQLite temporal, incluida una solicitud con los tres agentes. La calidad, los tokens y la latencia del proveedor para el nuevo flujo quedan pendientes de una evaluación remota autorizada.

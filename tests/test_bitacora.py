@@ -147,45 +147,32 @@ class BitacoraTest(unittest.TestCase):
         self.assertIn("No pude verificar", estado["salida"]["respuesta"])
         self.assertNotIn("mensaje-privado-del-proveedor", traza.to_json())
 
-    def test_http_legado_y_grafo_comparten_una_sola_traza_por_solicitud(self):
+    def test_http_comparte_una_sola_traza_por_solicitud_con_el_grafo(self):
         sesion = uuid4().hex
-        datos = {"texto": "hola", "session_id": sesion}
-        legado = self.cliente.post("/preguntar", json=datos)
-        flujo = crear_flujo()
-
-        def consultar_grafo(texto, session_id, *, id_producto):
-            return ejecutar_flujo(flujo, {"texto": texto, "id_producto": id_producto}, session_id=session_id)["salida"]
-
-        with patch("api.consultar", side_effect=consultar_grafo):
-            grafo = self.cliente.post("/preguntar", json=datos)
-        self.assertEqual(legado.status_code, 200)
-        self.assertEqual(grafo.json(), legado.json())
-        trazas = self.trazas_nuevas()
-        self.assertEqual(len(trazas), 2)
-        self.assertEqual({tuple(s.name for s in t.data.spans) for t in trazas}, {
-            ("preguntar", "agente_anterior"), ("preguntar", "recepcion", "respuesta"),
+        resultado = self.cliente.post("/preguntar", json={
+            "texto": "¿Cuánto pesa la caja de tilapia?", "session_id": sesion,
         })
-        for traza in trazas:
-            self.assertEqual(traza.data.spans[0].outputs["codigo_http"], 200)
-            self.assertEqual(traza.data.spans[0].outputs["respuesta"], resumir_texto(grafo.json()["respuesta"]))
-            self.assertEqual(traza.info.trace_metadata["mlflow.trace.session"], huella(sesion))
+        self.assertEqual(resultado.status_code, 200)
+        traza = self.traza_unica(["preguntar", "recepcion", "evidencia", "respuesta"])
+        self.assertEqual(traza.data.spans[0].outputs["codigo_http"], 200)
+        self.assertEqual(traza.data.spans[0].outputs["respuesta"], resumir_texto(resultado.json()["respuesta"]))
+        self.assertEqual(traza.info.trace_metadata["mlflow.trace.session"], huella(sesion))
         self.modelo.assert_not_called()
 
     def test_audio_registra_carga_transcripcion_y_respuesta_sin_datos_crudos(self):
         nota = b"contenido-privado-del-audio"
-        texto = "transcripcion-privada"
-        respuesta = "respuesta-privada"
-        with patch("api.transcribir", return_value=texto), patch("api.consultar", return_value={
-            "respuesta": respuesta, "herramientas": [], "evidencias": [],
-        }):
+        texto = "¿Cuánto pesa la caja de tilapia? transcripcion-privada"
+        with patch("api.transcribir", return_value=texto):
             resultado = self.cliente.post("/audio", files={"archivo": ("nombre-privado.wav", nota, "audio/wav")})
         self.assertEqual(resultado.status_code, 200)
-        traza = self.traza_unica(["audio", "carga_audio", "transcripcion"])
-        raiz, carga, transcripcion = traza.data.spans
+        traza = self.traza_unica(["audio", "carga_audio", "transcripcion", "recepcion", "evidencia", "respuesta"])
+        raiz, carga, transcripcion, *_ = traza.data.spans
         self.assertEqual(carga.attributes["herramientas"], ["leer_archivo_audio"])
         self.assertEqual(transcripcion.attributes["herramientas"], ["transcribir"])
         self.assertEqual(transcripcion.outputs["transcripcion"], resumir_texto(resultado.json()["transcripcion"]))
         self.assertEqual(raiz.outputs["respuesta"], resumir_texto(resultado.json()["respuesta"]))
+        respuesta = resultado.json()["respuesta"]
+        self.assertIn("10 lb netas por caja", respuesta)
         for privado in (nota.decode(), texto, respuesta, "nombre-privado.wav", os.environ["OPENROUTER_API_KEY"]):
             self.assertNotIn(privado, traza.to_json())
 

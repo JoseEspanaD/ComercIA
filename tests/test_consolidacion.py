@@ -7,8 +7,6 @@ from unittest.mock import patch
 from uuid import uuid4
 
 from fastapi.testclient import TestClient
-from langchain_core.messages import AIMessage
-from langchain_core.outputs import ChatGeneration, ChatResult
 from langchain_openai import ChatOpenAI
 
 import buscar
@@ -35,34 +33,25 @@ class ConsolidacionTest(unittest.TestCase):
         resultado = respuesta.json()
         self.assertEqual(len(resultado["opciones"]), 3)
         estado = self.agente.get_state({"configurable": {"thread_id": sesion}})
-        self.assertEqual([mensaje.type for mensaje in estado.values["messages"]], ["human", "ai"])
-        self.assertIn("Prime (congelado)", estado.values["messages"][-1].content)
+        self.assertEqual(len(estado.values["opciones_pendientes"]), 3)
+        self.assertFalse(estado.values["intentos"])
+        self.assertIn("Prime (congelado)", estado.values["salida"]["respuesta"])
 
-    def test_bucle_del_modelo_devuelve_error_y_permite_otra_consulta(self):
-        def bucle(*args, **kwargs):
-            mensaje = AIMessage(content="", tool_calls=[{
-                "name": "buscar_producto", "args": {"consulta": "Brisket"}, "id": uuid4().hex,
-            }])
-            return ChatResult(generations=[ChatGeneration(message=mensaje)])
-
+    def test_fallo_del_modelo_se_limita_a_un_intento_y_permite_otra_consulta(self):
         sesion = uuid4().hex
-        with TestClient(self.app) as cliente:
-            with patch.object(self.tipo_modelo, "_generate", side_effect=bucle) as modelo:
-                error = cliente.post("/preguntar", json={"texto": "consulta repetida", "session_id": sesion})
-            self.assertEqual(error.status_code, 503)
-            self.assertEqual(modelo.call_count, 12)
-
-            mensaje = AIMessage(content="", tool_calls=[{
-                "name": "RespuestaDocumentada", "args": {"respuesta": "Contiene cuatro piezas por caja.", "referencias": []},
-                "id": uuid4().hex,
-            }])
-            final = ChatResult(generations=[ChatGeneration(message=mensaje)])
-            with patch.object(self.tipo_modelo, "_generate", return_value=final) as modelo:
-                respuesta = cliente.post("/preguntar", json={
-                    "texto": "¿Cuántas piezas por caja trae Brisket Swift Choice?", "session_id": sesion,
-                })
-            self.assertEqual(respuesta.status_code, 200)
-            self.assertEqual(modelo.call_count, 1)
+        with (
+            patch.dict(os.environ, {"OPENROUTER_API_KEY": "prueba"}),
+            patch.object(self.tipo_modelo, "_generate", side_effect=TimeoutError) as modelo,
+            TestClient(self.app) as cliente,
+        ):
+            fallo = cliente.post("/preguntar", json={"texto": "¿Cuál es el calibre de la tilapia?", "session_id": sesion})
+            self.assertEqual(fallo.status_code, 200)
+            self.assertIn("No pude verificar ese dato", fallo.json()["respuesta"])
+            self.assertFalse(any(fuente["extracto"] for fuente in fallo.json()["evidencias"]))
+            respuesta = cliente.post("/preguntar", json={"texto": "¿Y cuánto pesa la caja?", "session_id": sesion})
+        self.assertEqual(respuesta.status_code, 200)
+        self.assertIn("10 lb netas", respuesta.json()["respuesta"])
+        modelo.assert_called_once()
 
     def test_tarima_sin_datos_con_ficha_seleccionada_se_resuelve_sin_modelo(self):
         datos = {
@@ -78,7 +67,7 @@ class ConsolidacionTest(unittest.TestCase):
         resultado = respuesta.json()
         self.assertIn("no indica cuántas cajas contiene", resultado["respuesta"])
         self.assertIn("10 lb netas por caja", resultado["respuesta"])
-        self.assertEqual(resultado["herramientas"], [])
+        self.assertEqual(resultado["herramientas"], ["obtener_ficha"])
         self.assertEqual(resultado["evidencias"][0]["pagina"], 1)
 
     def test_el_cache_se_invalida_si_se_reemplaza_el_pdf(self):
