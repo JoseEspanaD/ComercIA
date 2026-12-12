@@ -1,11 +1,8 @@
-"""
-Evaluación de modelos para el agente de fichas técnicas.
+"""Evalúa el grafo de ComercIA en sus casos de referencia.
 
-Corre los mismos casos de prueba con varios modelos de OpenRouter y registra en MLflow,
-para cada modelo: aciertos (calidad), latencia y costo.
-
-Uso (con MLflow levantado: docker compose up -d):
-    python evaluacion.py
+python evaluacion.py --local ejecuta el modo predeterminado sin servicios externos.
+python evaluacion.py --openrouter compara modelos y registra en MLflow. Requiere
+una clave de OpenRouter y un servidor MLflow disponible, y puede consumir créditos.
 """
 import argparse
 import os
