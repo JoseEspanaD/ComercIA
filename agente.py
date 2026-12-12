@@ -1,7 +1,6 @@
 import os
 from typing import TypedDict
 from dotenv import load_dotenv
-from langchain_openai import ChatOpenAI
 from langchain.agents import create_agent
 from langchain.agents.middleware import AgentState, ModelCallLimitMiddleware, ModelRequest, before_agent, dynamic_prompt
 from langchain.agents.structured_output import ToolStrategy
@@ -17,9 +16,7 @@ from evidencia import RespuestaDocumentada, leer_ficha, resolver_evidencias, url
 from flujo_consulta import CORTESIAS
 from fichas_tecnicas import ficha_comparable
 
-#MODELO = "openai/gpt-4o-mini"
-MODELO = "openai/gpt-4.1-mini"
-#MODELO = "openai/gpt-4.1"
+from modelo_consulta import MODELO, crear_cliente
 
 load_dotenv()
 
@@ -197,12 +194,7 @@ def instrucciones_segun_seleccion(request: ModelRequest) -> str:
 
 def crear_agente(modelo=MODELO):
     """Crea el agente con el modelo indicado (también lo usa evaluacion.py)."""
-    llm = ChatOpenAI(
-        model=modelo,
-        base_url="https://openrouter.ai/api/v1",
-        api_key=os.getenv("OPENROUTER_API_KEY"),
-        temperature=0,
-    )
+    llm = crear_cliente(modelo)
     return create_agent(
         model=llm,
         tools=[buscar_producto, obtener_ficha, listar_productos],
