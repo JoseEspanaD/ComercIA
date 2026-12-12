@@ -92,7 +92,7 @@ Actualizar la fila pertinente en la rama de cada fase y mantener el PR enlazado 
 | Plan | Integrado | — | 2026-12-12 | [PR #1](https://github.com/JoseEspanaD/ComercIA/pull/1) | Plan aprobado y fusionado en `master`. |
 | 1. Contratos y regresión | Integrada | — | 2026-12-12 | [PR #2](https://github.com/JoseEspanaD/ComercIA/pull/2) | 28 pruebas locales aprobadas. Merge manual en `master` (`fc6479f`). |
 | 2. Grafo, recepción y evidencia | Integrada | — | 2026-12-12 | [PR #3](https://github.com/JoseEspanaD/ComercIA/pull/3) | 38 pruebas locales aprobadas. Merge manual en `master` (`99634dd`). |
-| 3. Respuesta fundamentada | En revisión | — | 2026-12-12 | — | 50 pruebas locales aprobadas. Las 12 nuevas pasaron con deserialización estricta y credenciales ausentes. Se comprobaron 0, 1 y 2 intentos con dobles y sin tráfico a OpenRouter. |
+| 3. Respuesta fundamentada | En revisión | — | 2026-12-12 | [PR #4](https://github.com/JoseEspanaD/ComercIA/pull/4) | 50 pruebas locales aprobadas. Las 12 nuevas pasaron con deserialización estricta y credenciales ausentes. Se comprobaron 0, 1 y 2 intentos con dobles y sin tráfico a OpenRouter. |
 | 4. Bitácora | Pendiente | Por asignar | — | — | Depende de la fase 3. |
 | 5. Integración y validación | Pendiente | Por asignar | — | — | Depende de la fase 4. |
 
