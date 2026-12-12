@@ -46,7 +46,6 @@ joblib==1.6.0
 jsonpatch==1.48
 jsonpointer==3.12
 kiwisolver==1.5.1
-langchain==1.5.2
 langchain-core==1.9.1
 langchain-openai==1.8.7
 langchain-protocol==0.0.22
